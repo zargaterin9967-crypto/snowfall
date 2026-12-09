@@ -1,0 +1,41 @@
+# Тюнинг платформера. Правки подхватываются на лету в dev-режиме.
+# Все скорости — м/с, времена — секунды, углы — градусы.
+
+gravity: 24.0
+run_speed: 7.0
+ground_accel: 60.0
+air_accel: 24.0
+ground_friction: 70.0
+air_friction: 2.0
+
+jump:
+  velocity: 9.6
+  # Отпустил кнопку — падаем тяжелее (переменная высота прыжка)
+  release_gravity: 2.3
+  fall_gravity_scale: 1.3
+  max_fall_speed: 32.0
+  coyote_time: 0.12
+  buffer_time: 0.15
+  lockout: 0.08
+  max_jumps: 2
+  second_jump_scale: 0.9
+  ground_snap_velocity: -1.5
+
+camera:
+  distance: 7.5
+  min_distance: 3.0
+  max_distance: 14.0
+  height: 1.2
+  pitch: 16.0
+  stiffness: 9.0
+  look_height: 0.8
+  orbit_speed: 110.0
+
+input:
+  forward: [w, arrow_up]
+  back: [s, arrow_down]
+  left: [a, arrow_left]
+  right: [d, arrow_right]
+  jump: [space]
+  cam_left: [q]
+  cam_right: [e]

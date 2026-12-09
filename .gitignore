@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.idea/
+.vscode/
+
+# Скачанные архивы и собранные ассеты не храним в git
+assets/_downloads/
+assets/build/
+assets/third_party/
+
+# Личные настройки
+config.toml
+*.log

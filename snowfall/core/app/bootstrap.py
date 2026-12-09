@@ -1,0 +1,163 @@
+"""Создание окна и сборка приложения.
+
+Здесь и только здесь живут prc-настройки и вызовы ShowBase. Наружу отдаётся
+готовый объект с Services и запущенным циклом.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from direct.showbase.ShowBase import ShowBase
+from panda3d.core import (
+    AmbientLight,
+    AntialiasAttrib,
+    DirectionalLight,
+    Fog,
+    LColor,
+    load_prc_file_data,
+)
+
+from snowfall.core.app.mode import ModeRegistry
+from snowfall.core.app.services import Services
+from snowfall.core.app.states import StateMachine
+from snowfall.core.debug.overlay import DebugOverlay
+from snowfall.core.events.bus import EventBus
+from snowfall.core.input.action_map import ActionMap
+from snowfall.core.loop.game_loop import GameLoop
+from snowfall.core.physics.world import PhysicsWorld
+from snowfall.core.settings.config import AppConfig
+from snowfall.core.tuning.store import TuningStore
+
+__all__ = ["SnowfallApp", "apply_prc", "load_font"]
+
+_LOG = logging.getLogger(__name__)
+
+_FONT_CANDIDATES = (
+    "/c/Windows/Fonts/segoeui.ttf",
+    "/c/Windows/Fonts/arial.ttf",
+    "/c/Windows/Fonts/tahoma.ttf",
+)
+
+
+def apply_prc(config: AppConfig) -> None:
+    window = config.window
+    load_prc_file_data(
+        "snowfall",
+        f"""
+win-size {window.width} {window.height}
+window-title {window.title}
+framebuffer-srgb true
+sync-video {'true' if window.vsync else 'false'}
+show-frame-rate-meter {'true' if config.show_fps else 'false'}
+notify-level warning
+""",
+    )
+    if window.headless:
+        load_prc_file_data("snowfall", "window-type offscreen")
+
+
+def load_font(loader: Any) -> Any | None:
+    for path in _FONT_CANDIDATES:
+        try:
+            font = loader.load_font(path)
+        except OSError:
+            continue
+        if font is not None and font.is_valid():
+            return font
+    _LOG.warning("не найден TTF-шрифт с кириллицей, будет стандартный")
+    return None
+
+
+class SnowfallApp(ShowBase):
+    def __init__(self, config: AppConfig, registry: ModeRegistry) -> None:
+        apply_prc(config)
+        super().__init__()
+
+        self.app_config = config
+        self.set_background_color(0.05, 0.08, 0.14)
+        self.camLens.set_fov(72.0)
+        self.camLens.set_near_far(0.1, 500.0)
+
+        self._setup_environment()
+
+        services = self._build_services(config)
+        self.services = services
+
+        machine = StateMachine(services)
+        services.machine = machine
+
+        mode = registry.get(config.mode)
+        mode.register(services)
+
+        if config.autostart == "play":
+            machine.push(mode.create_play_state(services))
+        else:
+            machine.push(mode.create_initial_state(services))
+
+        self.loop = GameLoop(
+            services, machine, max_frames=config.max_frames
+        )
+        self.loop.start()
+
+        self.accept("f1", self._toggle_overlay)
+
+    # --- сборка -------------------------------------------------------------
+
+    def _setup_environment(self) -> None:
+        ambient = AmbientLight("ambient")
+        ambient.set_color(LColor(0.44, 0.50, 0.62, 1.0))
+        self.render.set_light(self.render.attach_new_node(ambient))
+
+        sun = DirectionalLight("sun")
+        sun.set_color(LColor(0.74, 0.72, 0.66, 1.0))
+        sun_node = self.render.attach_new_node(sun)
+        sun_node.set_hpr(195.0, -60.0, 0.0)
+        self.render.set_light(sun_node)
+
+        fill = DirectionalLight("fill")
+        fill.set_color(LColor(0.30, 0.38, 0.55, 1.0))
+        fill_node = self.render.attach_new_node(fill)
+        fill_node.set_hpr(15.0, -20.0, 0.0)
+        self.render.set_light(fill_node)
+
+        fog = Fog("fog")
+        fog.set_color(0.08, 0.12, 0.19)
+        fog.set_exp_density(0.007)
+        self.render.set_fog(fog)
+
+        self.render.set_antialias(AntialiasAttrib.MAuto)
+        self.render.set_shader_auto()
+
+    def _build_services(self, config: AppConfig) -> Services:
+        content = config.content_dir
+        tuning = TuningStore({"platformer": content / "tuning" / "platformer.yaml"})
+
+        bindings = tuning.get("platformer", "input", default={})
+        if not isinstance(bindings, dict) or not bindings:
+            raise RuntimeError("в platformer.yaml нет секции input с биндингами")
+
+        actions = ActionMap(bindings)
+        actions.attach(self)
+
+        gravity = float(tuning.get("platformer", "gravity", default=24.0))
+        services = Services(
+            base=self,
+            render=self.render,
+            loader=self.loader,
+            config=config,
+            events=EventBus(),
+            actions=actions,
+            physics=PhysicsWorld(self.render, gravity=-gravity),
+            tuning=tuning,
+            font=load_font(self.loader),
+        )
+        if config.debug:
+            services.overlay = DebugOverlay(self, services.font)
+        return services
+
+    def _toggle_overlay(self) -> None:
+        overlay = self.services.overlay
+        if overlay is not None:
+            overlay.toggle()

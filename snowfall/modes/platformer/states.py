@@ -1,0 +1,281 @@
+"""Состояния платформера: меню, игра, пауза."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+from direct.gui.OnscreenText import OnscreenText
+
+from snowfall.core.app.services import Services
+from snowfall.core.app.states import AppState
+from snowfall.core.camera.follow import CameraConfig, FollowCamera
+from snowfall.core.events.bus import LevelRestarted, SnowflakeCollected
+from snowfall.core.math.vec3 import Vec3
+from snowfall.core.ui.hud import Hud
+from snowfall.modes.platformer.level import Level, load_level
+from snowfall.modes.platformer.movement import MoveCommand, MoveConfig
+from snowfall.modes.platformer.player import Player
+
+__all__ = ["MainMenuState", "PlayState", "PauseState"]
+
+_FALL_LIMIT_Z = -12.0
+_HINT = "WASD — бег, Space — прыжок (×2), Q/E — камера, Esc — пауза"
+
+
+class MainMenuState(AppState):
+    name = "menu"
+
+    def __init__(self, services: Services) -> None:
+        super().__init__(services)
+        self._texts: list[OnscreenText] = []
+
+    def enter(self) -> None:
+        font = self.services.font
+        self._texts = [
+            OnscreenText(
+                text="СНЕГОПАД",
+                font=font,
+                pos=(0.0, 0.40),
+                scale=0.22,
+                fg=(0.95, 0.97, 1.0, 1.0),
+                shadow=(0.05, 0.1, 0.2, 0.7),
+            ),
+            OnscreenText(
+                text="Тик и пропавшие минуты",
+                font=font,
+                pos=(0.0, 0.26),
+                scale=0.07,
+                fg=(0.72, 0.84, 1.0, 1.0),
+            ),
+            OnscreenText(
+                text="Enter — играть\nEsc — выход",
+                font=font,
+                pos=(0.0, -0.05),
+                scale=0.06,
+                fg=(0.92, 0.93, 0.97, 1.0),
+            ),
+            OnscreenText(
+                text="M0: серый бокс, проверка ощущения прыжка",
+                font=font,
+                pos=(0.0, -0.45),
+                scale=0.04,
+                fg=(0.55, 0.62, 0.75, 1.0),
+            ),
+        ]
+        self.base.accept("enter", self._start)
+        self.base.accept("space", self._start)
+        self.base.accept("escape", self.base.user_exit)
+
+    def exit(self) -> None:
+        for text in self._texts:
+            text.destroy()
+        self._texts.clear()
+        for key in ("enter", "space", "escape"):
+            self.base.ignore(key)
+
+    def _start(self) -> None:
+        self.services.machine.replace(PlayState(self.services))
+
+
+class PlayState(AppState):
+    name = "play"
+
+    def __init__(self, services: Services, level_path: Path | None = None) -> None:
+        super().__init__(services)
+        self.level_path = level_path or (
+            services.config.content_dir / "levels" / "graybox.json"
+        )
+        self.level: Level | None = None
+        self.player: Player | None = None
+        self.camera: FollowCamera | None = None
+        self.hud: Hud | None = None
+
+    # --- жизненный цикл -----------------------------------------------------
+
+    def enter(self) -> None:
+        section = self.services.tuning.section("platformer")
+        move_config = MoveConfig.from_mapping(section)
+        camera_config = CameraConfig.from_mapping(section.get("camera"))
+
+        self.level = Level(self.services, load_level(self.level_path)).build()
+        self.player = Player(self.services, self.level.spawn, move_config)
+        self.camera = FollowCamera(self.base.camera, camera_config)
+        self.camera.snap(self.player.position)
+        self.hud = Hud(self.base, self.services.font)
+
+        self.services.actions.set_enabled(True)
+        self.base.accept("escape", self._pause)
+        self.base.accept("wheel_up", self._zoom_in)
+        self.base.accept("wheel_down", self._zoom_out)
+        self.base.accept("f2", self._restart)
+        self.base.accept("f3", self._teleport_to_spawn)
+
+    def pause(self) -> None:
+        self.base.ignore("escape")
+        self.services.actions.set_enabled(False)
+
+    def resume(self) -> None:
+        self.services.actions.clear()
+        self.services.actions.set_enabled(True)
+        self.base.accept("escape", self._pause)
+
+    def exit(self) -> None:
+        for event in ("escape", "wheel_up", "wheel_down", "f2", "f3"):
+            self.base.ignore(event)
+        if self.player is not None:
+            self.player.destroy()
+            self.player = None
+        if self.level is not None:
+            self.level.destroy()
+            self.level = None
+        if self.hud is not None:
+            self.hud.destroy()
+            self.hud = None
+
+    # --- симуляция ----------------------------------------------------------
+
+    def fixed_update(self, dt: float) -> None:
+        if self.player is None or self.level is None:
+            return
+
+        self.player.tick(dt, self._command())
+        self.services.physics.step(dt)
+        self.player.after_physics()
+
+        for flake in self.level.fixed_update(self.player.position):
+            self.services.events.publish(
+                SnowflakeCollected(amount=flake.value, position=flake.pos)
+            )
+
+        if self.player.position.z < _FALL_LIMIT_Z:
+            self.player.respawn(self.level.spawn)
+            self.services.events.publish(LevelRestarted(reason="fall"))
+
+    def frame_update(self, dt: float, alpha: float) -> None:
+        if self.player is None or self.level is None:
+            return
+
+        self.player.frame_update(dt, alpha)
+        self._update_camera(dt)
+        self.level.frame_update(dt)
+
+        if self.hud is not None:
+            self.hud.update(
+                dt,
+                snowflakes=self.level.collected,
+                total=self.level.total,
+                fps=self.services.fps,
+                hint=_HINT,
+            )
+        self._update_overlay()
+
+    # --- ввод ---------------------------------------------------------------
+
+    def _command(self) -> MoveCommand:
+        actions = self.services.actions
+        # Движение относительно камеры: вперёд — туда, куда она смотрит.
+        yaw = self.camera.yaw_radians if self.camera else 0.0
+        forward = Vec3(-math.sin(yaw), math.cos(yaw), 0.0)
+        right = Vec3(math.cos(yaw), math.sin(yaw), 0.0)
+        wish = (
+            forward * actions.axis("back", "forward")
+            + right * actions.axis("left", "right")
+        )
+        return MoveCommand(
+            wish=wish,
+            jump_pressed=actions.take_pressed("jump"),
+            jump_held=actions.is_down("jump"),
+        )
+
+    def _update_camera(self, dt: float) -> None:
+        if self.camera is None or self.player is None:
+            return
+        actions = self.services.actions
+        turn = actions.axis("cam_left", "cam_right")
+        if turn:
+            self.camera.orbit(turn * self.camera.config.orbit_speed * dt, 0.0)
+        self.camera.update(self.player.position, dt)
+
+    def _zoom_in(self) -> None:
+        if self.camera:
+            self.camera.zoom(-1.0)
+
+    def _zoom_out(self) -> None:
+        if self.camera:
+            self.camera.zoom(1.0)
+
+    # --- команды отладки ----------------------------------------------------
+
+    def _pause(self) -> None:
+        self.services.machine.push(PauseState(self.services))
+
+    def _restart(self) -> None:
+        self.services.machine.replace(PlayState(self.services, self.level_path))
+
+    def _teleport_to_spawn(self) -> None:
+        if self.player is not None and self.level is not None:
+            self.player.respawn(self.level.spawn)
+
+    def _update_overlay(self) -> None:
+        overlay = self.services.overlay
+        if overlay is None or not overlay.visible or self.player is None:
+            return
+        position = self.player.position
+        velocity = self.player.velocity
+        state = self.player.state
+        overlay.set_lines(
+            [
+                f"pos   {position.x:7.2f} {position.y:7.2f} {position.z:7.2f}",
+                f"vel   {velocity.x:7.2f} {velocity.y:7.2f} {velocity.z:7.2f}",
+                f"grounded={state.grounded}  jumps_used={state.jumps_used}"
+                f"  coyote={state.coyote:4.2f}  buffer={state.buffer:4.2f}",
+                f"fps={self.services.fps:5.1f}  bodies={self.services.physics.static_count}"
+                f"  flakes={self.level.collected}/{self.level.total}"
+                if self.level
+                else "",
+            ]
+        )
+
+
+class PauseState(AppState):
+    name = "pause"
+
+    def __init__(self, services: Services) -> None:
+        super().__init__(services)
+        self._texts: list[OnscreenText] = []
+
+    def enter(self) -> None:
+        font = self.services.font
+        self._texts = [
+            OnscreenText(
+                text="ПАУЗА",
+                font=font,
+                pos=(0.0, 0.28),
+                scale=0.16,
+                fg=(0.95, 0.97, 1.0, 1.0),
+                shadow=(0.04, 0.08, 0.16, 0.7),
+            ),
+            OnscreenText(
+                text="Esc — продолжить\nQ — в главное меню\nF2 — начать заново",
+                font=font,
+                pos=(0.0, 0.02),
+                scale=0.055,
+                fg=(0.92, 0.93, 0.97, 1.0),
+            ),
+        ]
+        self.base.accept("escape", self._resume)
+        self.base.accept("q", self._to_menu)
+
+    def exit(self) -> None:
+        for text in self._texts:
+            text.destroy()
+        self._texts.clear()
+        self.base.ignore("escape")
+        self.base.ignore("q")
+
+    def _resume(self) -> None:
+        self.services.machine.pop()
+
+    def _to_menu(self) -> None:
+        self.services.machine.replace(MainMenuState(self.services))
