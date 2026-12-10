@@ -40,6 +40,11 @@ __all__ = ["PlayerSkin", "Player"]
 
 _LOG = logging.getLogger(__name__)
 
+# Присед: риг укорачивает ноги и опускает корпус. Капсула не меняется,
+# поэтому это визуальный режим, а не проход под низкими препятствиями.
+_CROUCH_FALLBACK_DROP = 0.12
+_CROUCH_BLEND = 12.0
+
 
 @dataclass(frozen=True, slots=True)
 class PlayerSkin:
@@ -102,6 +107,7 @@ class Player:
         self._was_grounded = True
         self._prev_vz = 0.0
         self._squash = 0.0
+        self._crouch = 0.0
         self._sync_visual(spawn)
 
     # --- доступ для состояний/отладки --------------------------------------
@@ -117,6 +123,10 @@ class Player:
     @property
     def grounded(self) -> bool:
         return self.state.grounded
+
+    @property
+    def crouching(self) -> bool:
+        return self.state.crouching
 
     # --- цикл ---------------------------------------------------------------
 
@@ -156,8 +166,11 @@ class Player:
             self._squash = 1.0
             self.services.events.publish(Landed(fall_speed=fall_speed))
 
+        target_crouch = 1.0 if self.state.crouching else 0.0
+        self._crouch += (target_crouch - self._crouch) * min(1.0, _CROUCH_BLEND * dt)
+
         if self.rig is not None:
-            self.rig.update(dt, speed_frac, grounded, velocity.z)
+            self.rig.update(dt, speed_frac, grounded, velocity.z, crouch=self._crouch)
             target_bob = 0.0
             if grounded and speed_frac > 0.15:
                 step = int(self.rig.phase / math.pi)
@@ -175,6 +188,8 @@ class Player:
                 else 0.0
             )
 
+        if self.rig is None:
+            target_bob -= _CROUCH_FALLBACK_DROP * self._crouch
         lean = -self.skin.lean_degrees * speed_frac
         if not grounded:
             lean *= 0.4
@@ -240,6 +255,7 @@ class Player:
         self._was_grounded = False
         self._prev_vz = 0.0
         self._squash = 0.0
+        self._crouch = 0.0
         self.pivot.set_pos(0.0, 0.0, 0.0)
         self.pivot.set_p(0.0)
         self.pivot.set_scale(1.0)

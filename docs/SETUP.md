@@ -13,7 +13,7 @@
 | Движок | Panda3D 1.10.16 (Python-биндинги) |
 | Python | 3.13.x (поддерживается 3.11–3.14, под 3.15 колёс Panda3D нет) |
 | ОС | Windows 10/11 x64, OpenGL 3.3+, свежие драйверы GPU |
-| Состояние | играбельный прототип M1, 39 тестов проходят, `ruff` чисто |
+| Состояние | играбельный прототип M1, 42 теста проходят, `ruff` чисто |
 
 Репозиторий **приватный**: на новой машине нужен доступ к GitHub
 (логин + PAT/credential manager или `gh auth login`).
@@ -75,12 +75,13 @@ py -3.13 -m venv .venv
 ## 4. Проверка, что всё встало
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q            # 39 passed
+.\.venv\Scripts\python.exe -m pytest -q            # 42 passed
 .\.venv\Scripts\python.exe -m ruff check .         # All checks passed
 .\.venv\Scripts\python.exe tools\run_headless.py   # смоук без окна
 .\.venv\Scripts\python.exe tools\jump_check.py     # прыжок через путь меню → игра
 .\.venv\Scripts\python.exe tools\win_check.py      # сбор всех снежинок → победа
 .\.venv\Scripts\python.exe tools\screenshot.py m1  # docs/shots/m1.png
+.\.venv\Scripts\python.exe tools\screenshot.py crouch --crouch  # docs/shots/crouch.png
 ```
 
 Если `jump_check.py` печатает `OK` и высоту около 2.0 м — ввод и физика целы.
@@ -113,6 +114,7 @@ py -3.13 -m venv .venv
 | Действие | Клавиши |
 |---|---|
 | Движение | WASD / стрелки |
+| Присед | Shift (удерживать) |
 | Прыжок, двойной прыжок | Space |
 | Камера | Q/E |
 | Зум | колесо мыши |
@@ -126,7 +128,7 @@ py -3.13 -m venv .venv
 
 | Файл | Что внутри |
 |---|---|
-| `content/tuning/platformer.yaml` | движение, камера, биндинги, модель персонажа (`player.model/height/yaw/accessories`) |
+| `content/tuning/platformer.yaml` | движение (`run_speed`, `crouch_speed`), камера, биндинги (включая `crouch: [shift, lshift, rshift]`), модель персонажа (`player.model/height/yaw/accessories`) |
 | `content/levels/graybox.json` | боксы `pos/size/color/grid`, снежинки `pos/value`, декор `props` |
 | `snowfall/core/render/materials.py` | палитра. **Правило:** в `PALETTE` цвета задаются как sRGB, `color()` переводит их в линейные — окно работает с `framebuffer-srgb true` |
 | `snowfall/core/app/bootstrap.py` | окно, PRC, свет, туман, фон |
@@ -168,8 +170,8 @@ modes/platformer  →  core  →  panda3d
 
 M0 — каркас:
 
-- кинематический контроллер: бег, прыжок, двойной прыжок, coyote-time,
-  jump buffer, переменная высота прыжка;
+- кинематический контроллер: бег, присед на `Shift` (`crouch_speed`),
+  прыжок, двойной прыжок, coyote-time, jump buffer, переменная высота прыжка;
 - фиксированный шаг 1/60 + интерполяция, орбитальная камера;
 - песочница «Серый двор», снежинки, HUD, пауза, оверлей, hot reload тюнинга;
 - тесты + headless-смоук.
@@ -180,9 +182,10 @@ M1 — внешний вид, движение и звук:
   blob-тень по высоте над землёй;
 - **процедурная анимация**: у модели отдельные узлы `leg-left/right`,
   `arm-left/right`, `torso`, `head`, поэтому код вращает суставы — походка,
-  мах рук, скрутка торса, дыхание в покое, поза в воздухе и приседание
-  на приземлении. GLB-анимации Kenney (idle/walk/sprint) не переносятся
-  `gltf2bam` без скина, поэтому риг собран в `core/render/rig.py`;
+  мах рук, скрутка торса, дыхание в покое, поза в воздухе, присед на `Shift`
+  и короткое приседание на приземлении. GLB-анимации Kenney (idle/walk/sprint)
+  не переносятся `gltf2bam` без скина, поэтому риг собран в
+  `core/render/rig.py`;
   шапка и шарф привязаны к голове/торсу через `wrt_reparent_to`;
 - снежная пыль из-под ног (`core/render/footsteps.py`);
 - конвейер GLB → BAM (`tools/build_models.py`), декор уровня: ёлки, подарки,
@@ -198,7 +201,8 @@ M1 — внешний вид, движение и звук:
   джингл победы; в headless аудио отключено (`audio-library-name null`);
 - исправлен ввод: меню больше не отбирает `Space`, добавлена регрессия
   `tests/test_jump_input.py`; победа проверяется `tools/win_check.py`;
-- 39 тестов, включая `tests/test_rig.py` (позы суставов) и `tests/test_win.py`.
+- 42 теста, включая `tests/test_rig.py` (позы суставов, присед),
+  `tests/test_movement.py` (скорость приседа) и `tests/test_win.py`.
 
 ## 10. Что дальше (backlog)
 

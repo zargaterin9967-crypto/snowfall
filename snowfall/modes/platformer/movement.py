@@ -28,6 +28,7 @@ class MoveConfig:
     max_fall_speed: float = 32.0
     # Горизонталь
     run_speed: float = 7.0
+    crouch_speed: float = 3.2
     ground_accel: float = 60.0
     air_accel: float = 24.0
     ground_friction: float = 70.0
@@ -55,6 +56,7 @@ class MoveConfig:
             fall_gravity_scale=float(jump.get("fall_gravity_scale", default.fall_gravity_scale)),
             max_fall_speed=float(jump.get("max_fall_speed", default.max_fall_speed)),
             run_speed=float(values.get("run_speed", default.run_speed)),
+            crouch_speed=float(values.get("crouch_speed", default.crouch_speed)),
             ground_accel=float(values.get("ground_accel", default.ground_accel)),
             air_accel=float(values.get("air_accel", default.air_accel)),
             ground_friction=float(values.get("ground_friction", default.ground_friction)),
@@ -80,6 +82,7 @@ class MoveState:
     lockout: float = 0.0
     facing: float = 0.0
     jumped_this_tick: bool = False
+    crouching: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +90,7 @@ class MoveCommand:
     wish: Vec3 = ZERO
     jump_pressed: bool = False
     jump_held: bool = False
+    crouch: bool = False
 
 
 def heading_degrees(direction: Vec3) -> float:
@@ -126,13 +130,15 @@ def step(
         state.buffer = max(0.0, state.buffer - dt)
 
     # --- 2. Горизонталь ----------------------------------------------------
+    crouching = command.crouch and state.grounded
     wish = command.wish.with_z(0.0)
     if wish.length > 1.0:
         wish = wish.normalized()
 
     horizontal = Vec3(state.velocity.x, state.velocity.y, 0.0)
     if wish.length > 1e-4:
-        target = wish.normalized() * config.run_speed
+        speed = config.crouch_speed if crouching else config.run_speed
+        target = wish.normalized() * speed
         accel = config.ground_accel if state.grounded else config.air_accel
         horizontal = _move_towards(horizontal, target, accel * dt)
         state.facing = heading_degrees(wish)
@@ -177,6 +183,8 @@ def step(
         vertical = config.ground_snap_velocity
 
     state.velocity = Vec3(horizontal.x, horizontal.y, vertical)
+    # В воздухе присед не держится: после прыжка сразу возвращаемся к обычной позе.
+    state.crouching = command.crouch and state.grounded
 
 
 def _move_towards(current: Vec3, target: Vec3, max_delta: float) -> Vec3:

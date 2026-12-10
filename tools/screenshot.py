@@ -38,6 +38,20 @@ def main() -> int:
         play.camera.pitch = 38.0
         play.camera.snap(play.player.position)
         app.taskMgr.step()
+    elif "--crouch" in sys.argv:
+        # Проверка shift + WASD через настоящий ActionMap.
+        play.services.actions.press("shift")
+        play.services.actions.press("w")
+        for _ in range(45):
+            app.taskMgr.step()
+        rig = getattr(play.player, "rig", None)
+        if rig is not None:
+            rig.pose(phase=math.pi * 0.5, speed_frac=0.45, grounded=True, crouch=1.0)
+        play.camera.yaw = 90.0
+        play.camera.distance = 5.0
+        play.camera.pitch = 10.0
+        play.camera.snap(play.player.position)
+        app.graphicsEngine.render_frame()
     elif "--walk" in sys.argv:
         # Зафиксировать середину шага для кадра (иначе персонаж стоит в idle).
         rig = getattr(play.player, "rig", None)

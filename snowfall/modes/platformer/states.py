@@ -31,7 +31,7 @@ from snowfall.modes.platformer.player import Player, PlayerSkin
 __all__ = ["MainMenuState", "PlayState", "PauseState"]
 
 _FALL_LIMIT_Z = -12.0
-_HINT = "WASD — бег, Space — прыжок (×2), Q/E — камера, Esc — пауза"
+_HINT = "WASD — бег, Shift — присед, Space — прыжок (×2), Q/E — камера, Esc — пауза"
 
 
 class MainMenuState(AppState):
@@ -305,6 +305,7 @@ class PlayState(AppState):
             wish=wish,
             jump_pressed=actions.take_pressed("jump"),
             jump_held=actions.is_down("jump"),
+            crouch=actions.is_down("crouch"),
         )
 
     def _update_camera(self, dt: float) -> None:

@@ -30,6 +30,11 @@ _WALK_ROLL = 2.2  # градусов, наклон торса в сторону 
 _HEAD_SWAY = 2.5
 _IDLE_BOB = 0.006
 _AIR_ARM = -34.0  # руки вперёд-вверх в прыжке
+_CROUCH_LEG = 0.0  # дополнительный наклон бёдер не нужен: ноги укорачиваются
+_CROUCH_LEAN = -10.0  # наклон торса вперёд
+_CROUCH_ARM = -10.0  # руки чуть вперёд для баланса
+_CROUCH_BOB = 0.03  # дополнительное проседание торса
+_CROUCH_LEG_SCALE = 0.30  # насколько укорачиваются ноги в приседе
 _SMOOTHING = 14.0
 
 
@@ -49,6 +54,7 @@ class BlockyRig:
         self._unit = unit if unit > 1e-6 else 1.0
         self._torso_rest = self.torso.get_pos()
         self._head_rest = self.head.get_hpr()
+        self._leg_rest = tuple((leg.get_z(), leg.get_scale()) for leg in self._legs)
 
         self.phase = 0.0
         self._leg_l = 0.0
@@ -62,6 +68,7 @@ class BlockyRig:
         self._torso_r = 0.0
         self._head_h = 0.0
         self._bob = 0.0
+        self._leg_scale = 1.0
 
     # --- сборка -------------------------------------------------------------
 
@@ -86,6 +93,7 @@ class BlockyRig:
         speed_frac: float,
         grounded: bool,
         vertical_speed: float = 0.0,
+        crouch: float = 0.0,
     ) -> None:
         """Продвинуть фазу и плавно подвести суставы к целевой позе."""
         speed = _clamp(speed_frac, 0.0, 1.5)
@@ -99,6 +107,7 @@ class BlockyRig:
                 if grounded
                 else self._air_targets(vertical_speed)
             )
+        targets = self._with_crouch(targets, crouch)
         k = 1.0 - math.exp(-_SMOOTHING * dt)
         self._apply(targets, k)
 
@@ -109,6 +118,7 @@ class BlockyRig:
         speed_frac: float,
         grounded: bool,
         vertical_speed: float = 0.0,
+        crouch: float = 0.0,
     ) -> None:
         """Мгновенно поставить позу — для скриншотов и контактных листов."""
         self.phase = phase
@@ -121,7 +131,7 @@ class BlockyRig:
                 if grounded
                 else self._air_targets(vertical_speed)
             )
-        self._apply(targets, 1.0)
+        self._apply(self._with_crouch(targets, crouch), 1.0)
 
     # --- целевые позы -------------------------------------------------------
 
@@ -176,6 +186,21 @@ class BlockyRig:
             "bob": 0.0,
         }
 
+    def _with_crouch(self, targets: dict[str, float], amount: float) -> dict[str, float]:
+        """Добавить к базовой позе присед, не ломая цикл шага."""
+        crouch = _clamp(amount, 0.0, 1.0)
+        if crouch <= 1e-4:
+            return targets
+        result = dict(targets)
+        result["leg_l"] += _CROUCH_LEG * crouch
+        result["leg_r"] += _CROUCH_LEG * crouch
+        result["arm_l"] += _CROUCH_ARM * crouch
+        result["arm_r"] += _CROUCH_ARM * crouch
+        result["torso_p"] += _CROUCH_LEAN * crouch
+        result["bob"] -= _CROUCH_BOB * crouch
+        result["leg_scale"] = 1.0 - _CROUCH_LEG_SCALE * crouch
+        return result
+
     # --- применение ---------------------------------------------------------
 
     def _apply(self, targets: dict[str, float], k: float) -> None:
@@ -190,6 +215,16 @@ class BlockyRig:
         self._torso_r += (targets["torso_r"] - self._torso_r) * k
         self._head_h += (targets["head_h"] - self._head_h) * k
         self._bob += (targets["bob"] - self._bob) * k
+        leg_scale_target = targets.get("leg_scale", 1.0)
+        self._leg_scale += (leg_scale_target - self._leg_scale) * k
+
+        for leg, (rest_z, rest_scale) in zip(self._legs, self._leg_rest, strict=True):
+            leg.set_z(rest_z * self._leg_scale)
+            leg.set_scale(
+                rest_scale.x,
+                rest_scale.y,
+                rest_scale.z * self._leg_scale,
+            )
 
         self._legs[0].set_p(self._leg_l)
         self._legs[1].set_p(self._leg_r)
@@ -198,10 +233,11 @@ class BlockyRig:
         self._arms[0].set_r(self._arm_lr)
         self._arms[1].set_r(self._arm_rr)
 
+        hip_drop = self._leg_rest[0][0] * (1.0 - self._leg_scale)
         self.torso.set_pos(
             self._torso_rest.x,
             self._torso_rest.y,
-            self._torso_rest.z + self._bob / self._unit,
+            self._torso_rest.z + self._bob / self._unit - hip_drop,
         )
         self.torso.set_p(self._torso_p)
         self.torso.set_h(self._torso_h)

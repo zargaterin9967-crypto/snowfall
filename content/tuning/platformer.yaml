@@ -3,6 +3,7 @@
 
 gravity: 24.0
 run_speed: 7.0
+crouch_speed: 3.2
 ground_accel: 60.0
 air_accel: 24.0
 ground_friction: 70.0
@@ -49,5 +50,6 @@ input:
   left: [a, arrow_left]
   right: [d, arrow_right]
   jump: [space]
+  crouch: [shift, lshift, rshift]
   cam_left: [q]
   cam_right: [e]

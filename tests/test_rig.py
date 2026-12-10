@@ -56,6 +56,21 @@ def test_walk_pose_swings_opposite_limbs() -> None:
     assert abs(rig.torso.get_z() - (0.7 - 0.04)) < 1e-6
 
 
+def test_crouch_pose_shortens_legs_and_lowers_torso() -> None:
+    model = _fake_character(0.5)
+    rig = BlockyRig.create(model)
+    assert rig is not None
+
+    rig.pose(phase=0.0, speed_frac=0.0, grounded=True, crouch=1.0)
+
+    leg = model.find("**/leg-left")
+    assert leg.get_z() < 0.8
+    assert leg.get_scale().z < 0.8
+    assert model.find("**/arm-left").get_p() < -8.0
+    # Ноги укорачиваются, корпус опускается вслед за бёдрами и ещё проседает.
+    assert rig.torso.get_z() < 0.7 - 0.3
+
+
 def test_idle_and_air_poses() -> None:
     model = _fake_character()
     rig = BlockyRig.create(model)

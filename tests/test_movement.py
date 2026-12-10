@@ -128,6 +128,34 @@ def test_horizontal_speed_reaches_run_speed() -> None:
     assert state.velocity.x == 0.0
 
 
+def test_crouch_speed_is_slower_than_run() -> None:
+    config = MoveConfig()
+    state = MoveState()
+    command = MoveCommand(wish=Vec3(0.0, 1.0, 0.0), crouch=True)
+    for _ in range(60):
+        step(state, config, command, DT, grounded=True)
+
+    assert state.crouching is True
+    assert state.velocity.y == pytest.approx(config.crouch_speed, rel=0.05)
+    assert state.velocity.y < config.run_speed * 0.6
+
+
+def test_crouch_is_released_in_air_and_after_landing() -> None:
+    config = MoveConfig()
+    state = MoveState()
+    command = MoveCommand(wish=Vec3(0.0, 1.0, 0.0), crouch=True)
+
+    for _ in range(10):
+        step(state, config, command, DT, grounded=True)
+    assert state.crouching is True
+
+    step(state, config, command, DT, grounded=False)
+    assert state.crouching is False
+
+    step(state, config, command, DT, grounded=True)
+    assert state.crouching is True
+
+
 def test_diagonal_wish_is_normalized() -> None:
     config = MoveConfig()
     state = MoveState()
