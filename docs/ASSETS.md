@@ -14,7 +14,7 @@
 |---|---|---|---|---|
 | `kenney_holiday_kit` | Kenney | GLB/FBX/OBJ, 99 моделей | ёлки, подарки, снеговики, дома, сани, камины | декорации уровней, коллект |
 | `kenney_platformer_kit` | Kenney | GLB/FBX/OBJ, ~150 моделей | блоки, платформы, персонаж, враги, чекпоинты | геометрия уровней, враги |
-| `kenney_blocky_characters` | Kenney | GLB/FBX, 18 анимаций | блочный персонаж с анимациями | прототип Тика / NPC |
+| `kenney_blocky_characters` | Kenney | GLB/FBX, 27 анимаций | блочный персонаж с анимациями | прототип Тика / NPC |
 
 ## 2D-спрайты
 
@@ -42,7 +42,8 @@
    высоте или габариту, центр по X/Y, ступни на z=0; поворот задаётся в контенте
    (модели Kenney смотрят в -Y, персонажу нужен `yaw: 180`).
 3. **2D:** PNG → атласы (`TexturePool` / `egg-texture-cards` или прямая загрузка).
-4. **Аудио:** OGG/WAV → прямая загрузка через `loader.loadSfx`.
+4. **Аудио:** выбранные `.ogg` копируются в `content/audio/` (в git), грузятся
+   через `core/audio/sfx.py`; при отсутствии аудио-устройства игра идёт без звука.
 5. Все пути к ассетам собираются в одном модуле-каталоге, чтобы замена пака
    не требовала правок по всему проекту.
 
@@ -54,6 +55,9 @@
 | `snowflake-a/b/c` (Holiday Kit) | снежинки-собирашки: билборд к камере, покачивание |
 | `tree-snow-a/b/c`, `tree-decorated-snow` | ёлки уровня и цель |
 | `present-a/b-*`, `sled`, `reindeer`, `lantern`, `cabin-fence`, `rocks-*`, `snow-*` | декор «Серого двора» |
+| `footstep_snow_000…004` (Impact Sounds) | шаги по снегу → `content/audio/step-*.ogg` |
+| `click2` (UI Audio) | сбор снежинки → `content/audio/collect.ogg` |
+| `jingles_NES00` (Music Jingles) | джингл победы → `content/audio/win.ogg` |
 
 Контактные листы персонажей: `docs/shots/characters.png` (спереди) и
 `characters-back.png` (сзади); генератор — `tools/character_sheet.py`.
@@ -72,5 +76,8 @@
 
 - Модели рассчитаны на масштаб «1 юнит ≈ 1 метр», но у паков он разный —
   нужен этап нормализации (проверить габариты при импорте).
+- GLB-анимации Kenney (idle/walk/sprint/jump) — node-based, без скина;
+  `gltf2bam` их не переносит. Поэтому походка собирается кодом по суставам
+  модели (`core/render/rig.py`): `leg-left/right`, `arm-left/right`, `torso`, `head`.
 - Стиль Kenney (blocky) и Quaternius (low-poly) смешивать можно, но осторожно:
   единая палитра важнее геометрии.

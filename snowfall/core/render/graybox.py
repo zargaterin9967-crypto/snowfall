@@ -1,4 +1,4 @@
-﻿"""РЎРµСЂС‹Рµ Р±РѕРєСЃС‹ Рё РїСЂРѕСЃС‚С‹Рµ РІРёР·СѓР°Р»С‹: СЃРµСЂС‹Р№ Р±РѕРєСЃ СѓСЂРѕРІРЅСЏ, РїРµСЂСЃРѕРЅР°Р¶, СЃРЅРµР¶РёРЅРєР°."""
+"""Серые боксы и простые визуалы: серый бокс уровня, персонаж, снежинка."""
 
 from __future__ import annotations
 
@@ -26,6 +26,8 @@ __all__ = [
     "make_sphere",
     "make_player_visual",
     "make_hero_accessories",
+    "make_hero_hat",
+    "make_hero_scarf",
     "make_snowflake",
     "make_blob_shadow",
 ]
@@ -42,16 +44,16 @@ def make_box(
     *,
     grid: bool = False,
 ) -> NodePath:
-    """Р‘РѕРєСЃ СЃ С†РµРЅС‚СЂРѕРј РІ Р»РѕРєР°Р»СЊРЅРѕРј РЅСѓР»Рµ. РњРѕРґРµР»СЊ models/box Р·Р°РЅРёРјР°РµС‚ 0..1."""
+    """Бокс с центром в локальном нуле. Модель models/box занимает 0..1."""
     model = loader.load_model(_BOX_MODEL)
     model.set_scale(size.x, size.y, size.z)
     model.set_pos(-size.x * 0.5, -size.y * 0.5, -size.z * 0.5)
     root = NodePath(name)
     model.reparent_to(root)
-    # РЈ СЃС‚Р°РЅРґР°СЂС‚РЅС‹С… РјРѕРґРµР»РµР№ Panda3D РµСЃС‚СЊ СЃРІРѕСЏ С‚РµРєСЃС‚СѓСЂР° вЂ” РґР»СЏ РїР»РѕСЃРєРѕРіРѕ СЃС‚РёР»СЏ РѕРЅР° Р»РёС€РЅСЏСЏ.
+    # У стандартных моделей Panda3D есть своя текстура — для плоского стиля она лишняя.
     root.set_texture_off(1)
     if grid:
-        # РћС‚РґРµР»СЊРЅР°СЏ СЃС‚Р°РґРёСЏ: РёРЅР°С‡Рµ РІСЃС‚СЂРѕРµРЅРЅР°СЏ С‚РµРєСЃС‚СѓСЂР° РјРѕРґРµР»Рё РїРµСЂРµР±РёРІР°РµС‚ РЅР°С€Сѓ.
+        # Отдельная стадия: иначе встроенная текстура модели перебивает нашу.
         stage = TextureStage("grid")
         stage.set_sort(1)
         root.set_texture(stage, grid_texture())
@@ -81,7 +83,7 @@ def make_sphere(
 
 
 def make_player_visual(loader: Any) -> NodePath:
-    """РЎРЅРµРіРѕРІРёРє РўРёРє. Р›РѕРєР°Р»СЊРЅС‹Р№ РЅРѕР»СЊ вЂ” С†РµРЅС‚СЂ РєР°РїСЃСѓР»С‹, +Y вЂ” РІРїРµСЂС‘Рґ."""
+    """Снеговик Тик. Локальный ноль — центр капсулы, +Y — вперёд."""
     root = NodePath("player-visual")
     body = make_sphere(loader, 0.52, "snow", "tick-body")
     body.set_pos(0, 0, -0.38)
@@ -108,7 +110,7 @@ def make_snowflake(loader: Any, radius: float = 0.2) -> NodePath:
     root = NodePath("snowflake")
     core = make_sphere(loader, radius, "frost", "flake-core", emissive=True)
     core.reparent_to(root)
-    # РўСЂРё С‚РѕРЅРєРёС… В«Р»СѓС‡Р°В» РІ РіРѕСЂРёР·РѕРЅС‚Р°Р»СЊРЅРѕР№ РїР»РѕСЃРєРѕСЃС‚Рё вЂ” С€РµСЃС‚СЊ РєРѕРЅС†РѕРІ Р·РІРµР·РґС‹.
+    # Три тонких «луча» в горизонтальной плоскости — шесть концов звезды.
     for index in range(3):
         arm = make_box(loader, Vec3(1.25, 0.09, 0.05), "frost", f"flake-arm-{index}")
         arm.set_material(emissive_material(color("frost"), "flake-arm-mat"))
@@ -117,11 +119,11 @@ def make_snowflake(loader: Any, radius: float = 0.2) -> NodePath:
     return root
 
 
-def make_hero_accessories(loader: Any, height: float) -> NodePath:
-    """РќРѕРІРѕРіРѕРґРЅРёРµ С€Р°РїРєР° Рё С€Р°СЂС„ РїРѕРґ РјРѕРґРµР»СЊ СЂРѕСЃС‚РѕРј height (СЃС‚СѓРїРЅРё РЅР° z=0)."""
-    root = NodePath("hero-accessories")
+def make_hero_scarf(loader: Any, height: float) -> NodePath:
+    """Шарф под модель ростом height (ступни на z=0)."""
+    root = NodePath("hero-scarf")
 
-    # РЁР°СЂС„: РєРѕР»СЊС†Рѕ РІРѕРєСЂСѓРі С€РµРё + СЃРІРёСЃР°СЋС‰РёР№ РєРѕРЅРµС† СЃРїРµСЂРµРґРё (РјРѕРґРµР»СЊ СЃРјРѕС‚СЂРёС‚ РІ -Y).
+    # Кольцо вокруг шеи + свисающий конец спереди (модель смотрит в -Y).
     scarf = make_box(loader, Vec3(0.66, 0.66, 0.16), "santa", "scarf")
     scarf.set_pos(0.0, 0.0, height - 0.54)
     scarf.reparent_to(root)
@@ -134,8 +136,14 @@ def make_hero_accessories(loader: Any, height: float) -> NodePath:
     fringe = make_box(loader, Vec3(0.19, 0.11, 0.06), "snow", "scarf-fringe")
     fringe.set_pos(0.16, -0.30, height - 1.00)
     fringe.reparent_to(root)
+    return root
 
-    # РЁР°РїРєР°: Р±РµР»Р°СЏ РѕРїСѓС€РєР°, РєСЂР°СЃРЅР°СЏ С‚СѓР»СЊСЏ, Р±РµР»С‹Р№ РїРѕРјРїРѕРЅ.
+
+def make_hero_hat(loader: Any, height: float) -> NodePath:
+    """Новогодняя шапка под модель ростом height (ступни на z=0)."""
+    root = NodePath("hero-hat")
+
+    # Белая опушка, красная тулья, белый помпон.
     brim = make_box(loader, Vec3(0.62, 0.62, 0.10), "snow", "hat-brim")
     brim.set_pos(0.0, 0.0, height - 0.02)
     brim.reparent_to(root)
@@ -151,12 +159,19 @@ def make_hero_accessories(loader: Any, height: float) -> NodePath:
     pom = make_sphere(loader, 0.085, "snow", "hat-pom")
     pom.set_pos(0.06, 0.0, height + 0.40)
     pom.reparent_to(root)
+    return root
 
+
+def make_hero_accessories(loader: Any, height: float) -> NodePath:
+    """Новогодние шапка и шарф одним узлом (для инструментов и старого кода)."""
+    root = NodePath("hero-accessories")
+    make_hero_scarf(loader, height).reparent_to(root)
+    make_hero_hat(loader, height).reparent_to(root)
     return root
 
 
 def make_blob_shadow(loader: Any, radius: float = 0.55) -> NodePath:
-    """РњСЏРіРєРѕРµ РїСЏС‚РЅРѕ РїРѕРґ РЅРѕРіР°РјРё: РґС‘С€РµРІРѕ Р·Р°РјРµРЅСЏРµС‚ С‡РµСЃС‚РЅС‹Рµ С‚РµРЅРё."""
+    """Мягкое пятно под ногами: дёшево заменяет честные тени."""
     model = loader.load_model(_SPHERE_MODEL)
     root = NodePath("blob-shadow")
     model.reparent_to(root)

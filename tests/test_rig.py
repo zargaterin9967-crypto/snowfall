@@ -1,0 +1,69 @@
+"""Риг блочного персонажа: суставы находятся по именам, позы считаются кодом."""
+
+from __future__ import annotations
+
+import math
+
+from panda3d.core import NodePath
+
+from snowfall.core.render.rig import BlockyRig
+
+
+def _fake_character(scale: float = 0.5) -> NodePath:
+    """Минимальная копия иерархии Kenney: без загрузки BAM."""
+    model = NodePath("model")
+    inner = NodePath("inner")
+    inner.set_scale(scale)
+    inner.reparent_to(model)
+    torso = inner.attach_new_node("torso")
+    torso.set_pos(0.0, 0.0, 0.7)
+    inner.attach_new_node("leg-left").set_pos(0.2, 0.0, 1.0)
+    inner.attach_new_node("leg-right").set_pos(-0.2, 0.0, 1.0)
+    torso.attach_new_node("arm-left").set_pos(0.4, 0.1, 1.1)
+    torso.attach_new_node("arm-right").set_pos(-0.4, 0.1, 1.1)
+    torso.attach_new_node("head").set_pos(0.0, 0.0, 1.2)
+    return model
+
+
+def test_create_finds_joints_and_unit() -> None:
+    rig = BlockyRig.create(_fake_character(0.5))
+    assert rig is not None
+    assert rig.head.name == "head"
+    assert rig.torso.name == "torso"
+
+
+def test_create_returns_none_without_joints() -> None:
+    assert BlockyRig.create(NodePath("empty")) is None
+
+
+def test_walk_pose_swings_opposite_limbs() -> None:
+    model = _fake_character(0.5)
+    rig = BlockyRig.create(model)
+    assert rig is not None
+
+    rig.pose(phase=math.pi / 2.0, speed_frac=1.0, grounded=True)
+
+    leg_left = model.find("**/leg-left")
+    leg_right = model.find("**/leg-right")
+    arm_left = model.find("**/arm-left")
+    arm_right = model.find("**/arm-right")
+
+    assert leg_left.get_p() > 30.0
+    assert leg_right.get_p() < -30.0
+    assert arm_left.get_p() < -20.0
+    assert arm_right.get_p() > 20.0
+    # Торс проседает на контакте; единица модели 0.5 м, значит локально вдвое больше.
+    assert abs(rig.torso.get_z() - (0.7 - 0.04)) < 1e-6
+
+
+def test_idle_and_air_poses() -> None:
+    model = _fake_character()
+    rig = BlockyRig.create(model)
+    assert rig is not None
+
+    rig.pose(phase=0.0, speed_frac=0.0, grounded=True)
+    assert model.find("**/leg-left").get_p() == 0.0
+
+    rig.pose(phase=0.0, speed_frac=1.0, grounded=False, vertical_speed=8.0)
+    assert model.find("**/arm-left").get_p() < -40.0
+    assert model.find("**/leg-left").get_p() < 0.0

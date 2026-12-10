@@ -55,7 +55,7 @@ notify-level warning
 """,
     )
     if window.headless:
-        load_prc_file_data("snowfall", "window-type offscreen")
+        load_prc_file_data("snowfall", "window-type offscreen\naudio-library-name null")
 
 
 def load_font(loader: Any) -> Any | None:

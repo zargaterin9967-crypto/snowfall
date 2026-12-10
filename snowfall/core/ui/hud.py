@@ -32,12 +32,17 @@ class Hud:
         total: int,
         fps: float,
         hint: str = "",
+        elapsed: float | None = None,
     ) -> None:
         self._timer += dt
         if self._timer < 0.1:
             return
         self._timer = 0.0
         line = f"Снежинки: {snowflakes}/{total}    {fps:4.0f} FPS"
+        if elapsed is not None:
+            minutes = int(elapsed) // 60
+            seconds = int(elapsed) % 60
+            line = f"Время {minutes:02d}:{seconds:02d}    " + line
         if hint:
             line += f"\n{hint}"
         self._text.setText(line)

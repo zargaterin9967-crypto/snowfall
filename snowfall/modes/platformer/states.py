@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from typing import Any
 
+from direct.gui.DirectGui import DirectFrame
 from direct.gui.OnscreenText import OnscreenText
 
 from snowfall.core.app.services import Services
 from snowfall.core.app.states import AppState
+from snowfall.core.audio.sfx import Sfx
 from snowfall.core.camera.follow import CameraConfig, FollowCamera
-from snowfall.core.events.bus import LevelRestarted, SnowflakeCollected
+from snowfall.core.events.bus import (
+    Footstep,
+    Jumped,
+    Landed,
+    LevelRestarted,
+    SnowflakeCollected,
+)
 from snowfall.core.math.vec3 import Vec3
 from snowfall.core.render.sky import make_sky
 from snowfall.core.render.snow import Snowfall
@@ -58,7 +67,7 @@ class MainMenuState(AppState):
                 fg=(0.92, 0.93, 0.97, 1.0),
             ),
             OnscreenText(
-                text="M0: серый бокс, проверка ощущения прыжка",
+                text="Собери все снежинки и верни минуты",
                 font=font,
                 pos=(0.0, -0.45),
                 scale=0.04,
@@ -100,6 +109,10 @@ class PlayState(AppState):
         self.hud: Hud | None = None
         self.sky: object | None = None
         self.snow: Snowfall | None = None
+        self.sfx: Sfx | None = None
+        self.elapsed = 0.0
+        self._won = False
+        self._win_texts: list[Any] = []
 
     # --- жизненный цикл -----------------------------------------------------
 
@@ -116,6 +129,10 @@ class PlayState(AppState):
         self.hud = Hud(self.base, self.services.font)
         self.sky = make_sky(self.services.loader, self.base.camera)
         self.snow = Snowfall().attach(self.services.render)
+        self.sfx = Sfx(self.base, self.services.config.content_dir / "audio")
+        self.services.events.subscribe(Footstep, self._on_footstep)
+        self.services.events.subscribe(Jumped, self._on_jumped)
+        self.services.events.subscribe(Landed, self._on_landed)
 
         self.services.actions.set_enabled(True)
         self.base.accept("escape", self._pause)
@@ -126,16 +143,29 @@ class PlayState(AppState):
 
     def pause(self) -> None:
         self.base.ignore("escape")
+        if self._won:
+            self.base.ignore("enter")
         self.services.actions.set_enabled(False)
 
     def resume(self) -> None:
         self.services.actions.clear()
-        self.services.actions.set_enabled(True)
+        self.services.actions.set_enabled(not self._won)
         self.base.accept("escape", self._pause)
+        if self._won:
+            self.base.accept("enter", self._restart)
 
     def exit(self) -> None:
-        for event in ("escape", "wheel_up", "wheel_down", "f2", "f3"):
+        for event in ("escape", "wheel_up", "wheel_down", "f2", "f3", "enter"):
             self.base.ignore(event)
+        for text in self._win_texts:
+            text.destroy()
+        self._win_texts.clear()
+        self.services.events.unsubscribe(Footstep, self._on_footstep)
+        self.services.events.unsubscribe(Jumped, self._on_jumped)
+        self.services.events.unsubscribe(Landed, self._on_landed)
+        if self.sfx is not None:
+            self.sfx.stop_all()
+            self.sfx = None
         if self.player is not None:
             self.player.destroy()
             self.player = None
@@ -166,6 +196,11 @@ class PlayState(AppState):
             self.services.events.publish(
                 SnowflakeCollected(amount=flake.value, position=flake.pos)
             )
+            if self.sfx is not None:
+                self.sfx.play("collect", volume=0.42, rate=1.25, jitter=0.05)
+
+        if not self._won and self.level.total > 0 and self.level.collected >= self.level.total:
+            self._win()
 
         if self.player.position.z < _FALL_LIMIT_Z:
             self.player.respawn(self.level.spawn)
@@ -174,6 +209,9 @@ class PlayState(AppState):
     def frame_update(self, dt: float, alpha: float) -> None:
         if self.player is None or self.level is None:
             return
+
+        if not self._won:
+            self.elapsed += dt
 
         self.player.frame_update(dt, alpha)
         self._update_camera(dt)
@@ -187,9 +225,68 @@ class PlayState(AppState):
                 snowflakes=self.level.collected,
                 total=self.level.total,
                 fps=self.services.fps,
-                hint=_HINT,
+                hint="" if self._won else _HINT,
+                elapsed=self.elapsed,
             )
         self._update_overlay()
+
+    def _win(self) -> None:
+        if self._won:
+            return
+        self._won = True
+        minutes = int(self.elapsed) // 60
+        seconds = int(self.elapsed) % 60
+        font = self.services.font
+        panel = DirectFrame(
+            frameColor=(0.02, 0.04, 0.08, 0.86),
+            frameSize=(-0.70, 0.70, -0.24, 0.38),
+            pos=(0.0, 0.0, 0.06),
+        )
+        self._win_texts = [
+            panel,
+            OnscreenText(
+                text="УРОВЕНЬ ПРОЙДЕН",
+                font=font,
+                pos=(0.0, 0.24),
+                scale=0.14,
+                fg=(0.98, 0.99, 1.0, 1.0),
+                shadow=(0.03, 0.07, 0.14, 0.85),
+            ),
+            OnscreenText(
+                text=f"Все снежинки собраны за {minutes:02d}:{seconds:02d}",
+                font=font,
+                pos=(0.0, 0.04),
+                scale=0.055,
+                fg=(0.74, 0.87, 1.0, 1.0),
+            ),
+            OnscreenText(
+                text="Enter — ещё раз    Esc — пауза",
+                font=font,
+                pos=(0.0, -0.13),
+                scale=0.045,
+                fg=(0.92, 0.93, 0.97, 1.0),
+            ),
+        ]
+        self.base.accept("enter", self._restart)
+        self.services.actions.set_enabled(False)
+        if self.sfx is not None:
+            self.sfx.play("win", volume=0.5)
+
+    # --- звук ---------------------------------------------------------------
+
+    def _on_footstep(self, event: Footstep) -> None:
+        if self.sfx is not None:
+            self.sfx.play("step", volume=0.30, jitter=0.12)
+
+    def _on_jumped(self, event: Jumped) -> None:
+        if self.sfx is not None:
+            rate = 1.5 if event.double else 1.3
+            self.sfx.play("step", volume=0.34, rate=rate, jitter=0.06)
+
+    def _on_landed(self, event: Landed) -> None:
+        if self.sfx is not None:
+            volume = 0.42 if event.fall_speed < 12.0 else 0.55
+            self.sfx.play("step", volume=volume, rate=0.82, jitter=0.05)
 
     # --- ввод ---------------------------------------------------------------
 

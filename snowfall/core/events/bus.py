@@ -15,12 +15,32 @@ from snowfall.core.math.vec3 import Vec3
 
 __all__ = [
     "EventBus",
+    "Footstep",
+    "Jumped",
+    "Landed",
     "SnowflakeCollected",
     "TuningReloaded",
     "LevelRestarted",
 ]
 
 Handler = Callable[[Any], None]
+
+
+@dataclass(frozen=True, slots=True)
+class Footstep:
+    """Шаг по снегу: side 0 — левая нога, 1 — правая."""
+
+    side: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Jumped:
+    double: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Landed:
+    fall_speed: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

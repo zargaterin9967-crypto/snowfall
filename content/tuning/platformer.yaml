@@ -40,6 +40,8 @@ player:
   bob_height: 0.04
   lean_degrees: 7
   accessories: true
+  # процедурная походка по суставам модели (leg-left/right, arm-left/right)
+  animation: true
 
 input:
   forward: [w, arrow_up]

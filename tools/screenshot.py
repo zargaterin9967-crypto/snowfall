@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 from pathlib import Path
@@ -31,12 +32,30 @@ def main() -> int:
     for _ in range(45):
         app.taskMgr.step()
 
+    play = app.services.machine.current
     if wide:
-        play = app.services.machine.current
         play.camera.distance = 24.0
         play.camera.pitch = 38.0
         play.camera.snap(play.player.position)
         app.taskMgr.step()
+    elif "--walk" in sys.argv:
+        # Зафиксировать середину шага для кадра (иначе персонаж стоит в idle).
+        rig = getattr(play.player, "rig", None)
+        if rig is not None:
+            rig.pose(phase=math.pi * 0.5, speed_frac=1.0, grounded=True)
+            app.graphicsEngine.render_frame()
+    elif "--jump" in sys.argv:
+        rig = getattr(play.player, "rig", None)
+        if rig is not None:
+            rig.pose(phase=0.0, speed_frac=1.0, grounded=False, vertical_speed=6.0)
+            app.graphicsEngine.render_frame()
+    elif "--win" in sys.argv:
+        # Экран победы для документации: добираем счётчик и показываем плашку.
+        play.level.collected = play.level.total
+        play.elapsed = 83.0
+        play._win()
+        for _ in range(12):
+            app.taskMgr.step()
 
     target = ROOT / "docs" / "shots" / f"{name}.png"
     target.parent.mkdir(parents=True, exist_ok=True)

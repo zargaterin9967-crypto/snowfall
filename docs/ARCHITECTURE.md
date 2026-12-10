@@ -85,18 +85,21 @@
 | `core/render/materials.py` | плоские материалы, палитра sRGB → linear | panda3d | M0 |
 | `core/render/graybox.py` | серые боксы, аксессуары героя, blob-тень | materials | M0 |
 | `core/render/models.py` | нормализованная загрузка BAM (ступни на z=0) | panda3d | M1 |
+| `core/render/rig.py` | процедурная анимация суставов блочной модели | panda3d | M1 |
+| `core/render/footsteps.py` | пул снежной пыли из-под ног | panda3d | M1 |
+| `core/audio/sfx.py` | короткие звуки, безопасный фолбэк без аудио | panda3d | M1 |
 | `core/render/snow.py` | процедурный снегопад (GeomPoints) | panda3d | M1 |
 | `core/render/sky.py` | небо-сфера: градиент, звёзды | panda3d | M1 |
 | `core/debug/overlay.py` | оверлей с метриками | panda3d | M0 |
 | `core/settings/config.py` | TOML-конфиг приложения | — | M0 |
 | `core/tuning/store.py` | YAML-тюнинг + hot reload | — | M0 |
 | `modes/platformer/movement.py` | **чистая** математика движения | math | M0 |
-| `modes/platformer/player.py` | адаптер: движение → физика → визуал | core | M0 |
+| `modes/platformer/player.py` | адаптер: движение → физика → визуал + риг | core | M1 |
 | `modes/platformer/level.py` | загрузка/сборка/разрушение уровня | core | M0 |
 | `modes/platformer/states.py` | меню, игра, пауза | core, player, level | M0 |
 | `modes/mode.py` | контракт `GameMode` + реестр | — | M0 |
 | `core/save/*` | сохранения, миграции | — | M1 |
-| `core/audio/*` | шина, слои музыки | panda3d | M1 |
+| `core/audio/*` | эффекты и будущая музыка | panda3d | M1 |
 | `core/ui/*` | виджет-кит | panda3d.direct | M1 |
 | `core/assets/catalog.py` | каталог путей к ассетам | — | M1 |
 
@@ -118,6 +121,9 @@ Panda3D task (каждый кадр)
 │   └─ EventBus.drain()                    # реакции на события тика
 │
 ├─ Player.render(alpha)                    # ── ПРЕДСТАВЛЕНИЕ (сглаженное)
+│   ├─ BlockyRig.update(speed, grounded)   # суставы, торс, голова
+│   ├─ SnowPuffs.update(dt)                # пыль из-под ног
+│   └─ EventBus: Footstep/Jumped/Landed → Sfx
 ├─ Camera.update(target, dt)
 ├─ HUD.update(...)                         # не чаще 4 раз/с для текста
 └─ DebugOverlay.update(...)
@@ -295,6 +301,14 @@ content/models/       # .bam + текстуры для рантайма (в git)
 Правило цвета: окно работает с `framebuffer-srgb true`, поэтому палитра
 в `core/render/materials.py` задаётся значениями sRGB, а `color()` переводит
 их в линейные. Новые цвета добавляются в `PALETTE`, а не хардкодятся.
+
+**Анимация.** Скиннинг в проекте не используется: блочные персонажи Kenney —
+иерархия узлов (`leg-left/right`, `arm-left/right`, `torso`, `head`) с пивотами
+в суставах. `core/render/rig.py` вращает эти узлы по фазе шага и подмешивает
+idle/air-позы; количество шагов и амплитуда зависят от горизонтальной скорости.
+Поэтому визуал не «скользит»: ноги и руки двигаются синхронно с бегом.
+Аксессуары (шапка, шарф) крепятся к `head`/`torso` через `wrt_reparent_to`,
+чтобы наследовать анимацию без пересчёта координат.
 
 ---
 

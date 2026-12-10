@@ -20,17 +20,26 @@
 - фиксированный шаг симуляции 1/60 с и интерполяция визуала между тиками;
 - орбитальная камера с пружинным сглаживанием и зумом;
 - песочница «Серый двор»: ступени, узкий мост, яма, башня под двойной прыжок, стена;
-- персонаж Kenney Blocky Characters (модель, шапка и шарф, bob/lean, тень);
+- персонаж Kenney Blocky Characters (модель, шапка и шарф, тень);
+- процедурная анимация по суставам модели: походка с махом рук и ног,
+  покачивание торса, дыхание в покое, поза в воздухе, приседание на приземлении,
+  снежная пыль из-под ног; шапка и шарф едут за головой и торсом;
 - конвейер GLB → BAM (`tools/build_models.py`), декор уровня: ёлки, подарки,
   фонарь, забор, сани, олень, камни, сугробы;
 - снежинки-собирашки из Kenney, процедурный снегопад и небо со звёздами;
+- цель уровня: собрать все снежинки → таймер, экран «Уровень пройден»,
+  рестарт по `Enter`;
+- звук (Kenney, CC0): хруст снега на шагах, прыжок/приземление, сбор
+  снежинки и джингл победы;
 - sRGB-корректная палитра; HUD, пауза, отладочный оверлей;
 - ввод: `Space` принадлежит `ActionMap`, меню его не отбирает (регрессия в тестах);
 - контент в JSON/YAML с горячей перезагрузкой тюнинга в dev-режиме;
-- 34 теста + headless-смоук, `ruff` без замечаний.
+- 39 тестов + headless-смоук, `ruff` без замечаний.
 
 Скриншоты: `docs/shots/m1.png` — вид игры, `docs/shots/m1-wide.png` — обзор
-уровня, `docs/shots/characters.png` — лист персонажей для выбора скина.
+уровня, `docs/shots/m2.png` — кадр шага, `docs/shots/anim-walk.png` — шесть фаз
+походки, `docs/shots/jump.png` — поза в прыжке, `docs/shots/win.png` — финиш;
+`docs/shots/characters.png` — лист персонажей для выбора скина.
 
 ## Окружение
 
@@ -78,6 +87,7 @@ GLB → BAM в `content/models/` — эти файлы уже лежат в ре
 | Камера | Q/E |
 | Зум | колесо мыши |
 | Пауза | Esc |
+| Рестарт после победы | Enter |
 | Начать уровень заново | F2 |
 | Вернуться на точку старта | F3 |
 | Отладочный оверлей | F1 |
@@ -93,7 +103,8 @@ GLB → BAM в `content/models/` — эти файлы уже лежат в ре
 Формат версионирован (`version: 1`), ошибки валидации сообщают точный путь до поля.
 
 Модель персонажа выбирается там же, в тюнинге: `player.model` (сейчас
-`content/models/characters/character-k.bam`), плюс `height`, `yaw` и аксессуары.
+`content/models/characters/character-k.bam`), плюс `height`, `yaw`, `accessories`
+и `animation` (процедурная походка; `false` — откат к простому bob/lean).
 Листы для выбора скина — `docs/shots/characters.png` и `characters-back.png`.
 
 ## Тесты и проверки
@@ -115,11 +126,18 @@ GLB → BAM в `content/models/` — эти файлы уже лежат в ре
 # прыжок по реальному пути меню → игра (регрессия ввода)
 .\.venv\Scripts\python.exe tools\jump_check.py
 
-# скриншот сцены (offscreen) и обзор уровня
+# победа: собрать все снежинки и увидеть экран «Уровень пройден»
+.\.venv\Scripts\python.exe tools\win_check.py
+
+# скриншот сцены (offscreen), обзор уровня и кадр шага
 .\.venv\Scripts\python.exe tools\screenshot.py m1
 .\.venv\Scripts\python.exe tools\screenshot.py m1-wide --wide
+.\.venv\Scripts\python.exe tools\screenshot.py m2 --walk
+.\.venv\Scripts\python.exe tools\screenshot.py jump --jump
+.\.venv\Scripts\python.exe tools\screenshot.py win --win
 
-# контактные листы персонажей и крупный план героя
+# контактный лист походки (6 фаз), листы персонажей и крупный план героя
+.\.venv\Scripts\python.exe tools\anim_sheet.py
 .\.venv\Scripts\python.exe tools\character_sheet.py
 .\.venv\Scripts\python.exe tools\hero_shot.py
 ```
