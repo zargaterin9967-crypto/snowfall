@@ -68,7 +68,11 @@ class CharacterBody:
         return self.position - Vec3(0.0, 0.0, self.half_height)
 
     def on_ground(self) -> bool:
-        return self.physics.probe_ground(self.feet, _GROUND_PROBE_DISTANCE)
+        return self.physics.probe_ground(self.feet, _GROUND_PROBE_DISTANCE) is not None
+
+    def ground_distance(self, distance: float = 6.0) -> float | None:
+        """Высота над поверхностью под ногами — для тени и проверок."""
+        return self.physics.probe_ground(self.feet, distance)
 
     # --- движение -----------------------------------------------------------
 

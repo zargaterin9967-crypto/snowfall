@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from panda3d.core import LColor, Material, PNMImage, Texture
 
-__all__ = ["PALETTE", "color", "flat_material", "emissive_material", "grid_texture"]
+__all__ = [
+    "PALETTE",
+    "color",
+    "srgb_to_linear",
+    "flat_material",
+    "emissive_material",
+    "grid_texture",
+]
 
 # Холодный снег + тёплые акценты новогодней сцены.
 PALETTE: dict[str, tuple[float, float, float, float]] = {
@@ -12,30 +19,40 @@ PALETTE: dict[str, tuple[float, float, float, float]] = {
     "ice": (0.55, 0.76, 0.93, 1.0),
     "wood": (0.52, 0.36, 0.24, 1.0),
     "candy": (0.84, 0.24, 0.26, 1.0),
+    "santa": (0.70, 0.14, 0.16, 1.0),
     "gold": (0.98, 0.78, 0.32, 1.0),
+    "frost": (0.82, 0.94, 1.0, 1.0),
     "pine": (0.18, 0.38, 0.31, 1.0),
     "coal": (0.17, 0.20, 0.26, 1.0),
 }
 
 
+def srgb_to_linear(channel: float) -> float:
+    """Окно рисует в sRGB; материалы и лампы живут в линейном пространстве."""
+    if channel <= 0.04045:
+        return channel / 12.92
+    return ((channel + 0.055) / 1.055) ** 2.4
+
+
 def color(name: str) -> tuple[float, float, float, float]:
     try:
-        return PALETTE[name]
+        red, green, blue, alpha = PALETTE[name]
     except KeyError:
         raise KeyError(f"нет цвета {name!r}; доступны: {', '.join(sorted(PALETTE))}") from None
+    return (srgb_to_linear(red), srgb_to_linear(green), srgb_to_linear(blue), alpha)
 
 
 def flat_material(
     rgba: tuple[float, float, float, float],
     name: str = "flat",
     *,
-    shininess: float = 8.0,
+    shininess: float = 28.0,
 ) -> Material:
     material = Material(name)
     material.set_base_color(LColor(*rgba))
     material.set_diffuse(LColor(*rgba))
     material.set_ambient(LColor(rgba[0] * 0.55, rgba[1] * 0.55, rgba[2] * 0.55, 1.0))
-    material.set_specular(LColor(0.22, 0.24, 0.28, 1.0))
+    material.set_specular(LColor(0.10, 0.11, 0.13, 1.0))
     material.set_shininess(shininess)
     return material
 
@@ -54,7 +71,7 @@ def emissive_material(
 _GRID: Texture | None = None
 
 
-def grid_texture(size: int = 64, line: float = 0.90) -> Texture:
+def grid_texture(size: int = 64, line: float = 0.955) -> Texture:
     """Процедурная сетка: помогает читать масштаб и движение в сером боксе."""
     global _GRID
     if _GRID is not None:
@@ -62,7 +79,7 @@ def grid_texture(size: int = 64, line: float = 0.90) -> Texture:
 
     image = PNMImage(size, size)
     image.fill(1.0)
-    grey = line
+    grey = srgb_to_linear(line)
     for offset in (0, 1, size - 2, size - 1):
         for i in range(size):
             image.set_xel(offset, i, grey, grey, grey)

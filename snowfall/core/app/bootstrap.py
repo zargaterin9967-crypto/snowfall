@@ -107,17 +107,17 @@ class SnowfallApp(ShowBase):
 
     def _setup_environment(self) -> None:
         ambient = AmbientLight("ambient")
-        ambient.set_color(LColor(0.44, 0.50, 0.62, 1.0))
+        ambient.set_color(LColor(0.38, 0.43, 0.54, 1.0))
         self.render.set_light(self.render.attach_new_node(ambient))
 
         sun = DirectionalLight("sun")
-        sun.set_color(LColor(0.74, 0.72, 0.66, 1.0))
+        sun.set_color(LColor(0.58, 0.56, 0.50, 1.0))
         sun_node = self.render.attach_new_node(sun)
         sun_node.set_hpr(195.0, -60.0, 0.0)
         self.render.set_light(sun_node)
 
         fill = DirectionalLight("fill")
-        fill.set_color(LColor(0.30, 0.38, 0.55, 1.0))
+        fill.set_color(LColor(0.24, 0.30, 0.44, 1.0))
         fill_node = self.render.attach_new_node(fill)
         fill_node.set_hpr(15.0, -20.0, 0.0)
         self.render.set_light(fill_node)

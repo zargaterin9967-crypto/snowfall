@@ -5,7 +5,8 @@
 без указания авторства. Указание авторства всё равно приятно и полезно.
 
 Скачивание: `python tools/fetch_assets.py` (идемпотентно).
-Архивы: `assets/_downloads/`, распакованное: `assets/third_party/`.
+Архивы: `assets/_downloads/`, распакованное: `assets/third_party/`
+(обе папки в `.gitignore`; результат конвертации — `content/models/` — в git).
 
 ## 3D-модели
 
@@ -33,12 +34,29 @@
 
 ## Как это попадает в игру
 
-1. **3D:** `.glb` → конвертация в `.bam` через `panda3d-gltf` (пакет `gltf2bam`)
-   на этапе сборки. Исходники `.glb` остаются в репозитории.
-2. **2D:** PNG → атласы (`TexturePool` / `egg-texture-cards` или прямая загрузка).
-3. **Аудио:** OGG/WAV → прямая загрузка через `loader.loadSfx`.
-4. Все пути к ассетам собираются в одном модуле-каталоге, чтобы замена пака
+1. **3D:** `tools/build_models.py` конвертирует выбранные GLB в BAM через
+   `gltf2bam --textures copy --legacy-materials` и складывает в `content/models/`
+   (`characters/`, `props/`, `Textures/`). Эти файлы лежат в git, поэтому игра
+   запускается без скачивания `assets/third_party/`.
+2. В рантайме модель грузится через `core/render/models.py`: масштаб к целевой
+   высоте или габариту, центр по X/Y, ступни на z=0; поворот задаётся в контенте
+   (модели Kenney смотрят в -Y, персонажу нужен `yaw: 180`).
+3. **2D:** PNG → атласы (`TexturePool` / `egg-texture-cards` или прямая загрузка).
+4. **Аудио:** OGG/WAV → прямая загрузка через `loader.loadSfx`.
+5. Все пути к ассетам собираются в одном модуле-каталоге, чтобы замена пака
    не требовала правок по всему проекту.
+
+## Что уже используется
+
+| Ассет | Роль |
+|---|---|
+| `character-k` (Blocky Characters) | текущий скин героя; альтернативы — `character-a…r` |
+| `snowflake-a/b/c` (Holiday Kit) | снежинки-собирашки: билборд к камере, покачивание |
+| `tree-snow-a/b/c`, `tree-decorated-snow` | ёлки уровня и цель |
+| `present-a/b-*`, `sled`, `reindeer`, `lantern`, `cabin-fence`, `rocks-*`, `snow-*` | декор «Серого двора» |
+
+Контактные листы персонажей: `docs/shots/characters.png` (спереди) и
+`characters-back.png` (сзади); генератор — `tools/character_sheet.py`.
 
 ## Не скачалось
 

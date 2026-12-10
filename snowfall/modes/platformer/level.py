@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,18 +14,24 @@ from panda3d.core import NodePath
 from snowfall.core.app.services import Services
 from snowfall.core.math.vec3 import Vec3
 from snowfall.core.render.graybox import make_box, make_snowflake
+from snowfall.core.render.models import ModelError, load_model
 
 __all__ = [
     "LevelError",
     "BoxSpec",
     "SnowflakeSpec",
+    "PropSpec",
     "LevelSpec",
     "load_level",
     "Level",
 ]
 
+_LOG = logging.getLogger(__name__)
+
 SUPPORTED_VERSION = 1
-PICKUP_RADIUS = 0.85
+PICKUP_RADIUS = 0.9
+_FLAKE_SIZE = 0.72
+_FLAKE_BOB = 0.09
 
 
 class LevelError(RuntimeError):
@@ -45,11 +53,21 @@ class SnowflakeSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class PropSpec:
+    model: str
+    pos: Vec3
+    height: float = 0.0
+    scale: float = 1.0
+    yaw: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
 class LevelSpec:
     name: str
     spawn: Vec3
     boxes: tuple[BoxSpec, ...]
     snowflakes: tuple[SnowflakeSpec, ...] = ()
+    props: tuple[PropSpec, ...] = ()
     version: int = SUPPORTED_VERSION
 
 
@@ -114,11 +132,30 @@ def load_level(path: Path) -> LevelSpec:
     if not boxes:
         raise LevelError(f"{path}: уровень без геометрии")
 
+    props: list[PropSpec] = []
+    for index, raw_prop in enumerate(data.get("props", [])):
+        where = f"{path}: props[{index}]"
+        if not isinstance(raw_prop, dict):
+            raise LevelError(f"{where}: ожидался объект")
+        model = str(raw_prop.get("model", ""))
+        if not model or "/" in model or "\\" in model or ".." in model:
+            raise LevelError(f"{where}.model: недопустимое имя модели {model!r}")
+        props.append(
+            PropSpec(
+                model=model,
+                pos=_vec3(raw_prop.get("pos"), f"{where}.pos"),
+                height=float(raw_prop.get("height", 0.0)),
+                scale=float(raw_prop.get("scale", 1.0)),
+                yaw=float(raw_prop.get("yaw", 0.0)),
+            )
+        )
+
     return LevelSpec(
         name=name,
         spawn=spawn,
         boxes=tuple(boxes),
         snowflakes=tuple(snowflakes),
+        props=tuple(props),
         version=version,
     )
 
@@ -131,6 +168,7 @@ class _Flake:
     node: NodePath
     pos: Vec3
     value: int
+    phase: float = 0.0
     taken: bool = False
 
 
@@ -141,6 +179,7 @@ class Level:
         self.collected = 0
         self._visuals: list[NodePath] = []
         self._flakes: list[_Flake] = []
+        self._time = 0.0
 
     @property
     def spawn(self) -> Vec3:
@@ -164,14 +203,50 @@ class Level:
             self._visuals.append(visual)
             self.services.physics.add_static_box(box.pos, box.size, "level")
 
-        for flake in self.spec.snowflakes:
-            node = make_snowflake(self.services.loader)
+        self._build_props()
+
+        for index, flake in enumerate(self.spec.snowflakes):
+            node = self._make_flake(index)
             node.set_pos(flake.pos.x, flake.pos.y, flake.pos.z)
             node.reparent_to(self.services.render)
             self._flakes.append(
-                _Flake(node=node, pos=flake.pos, value=flake.value)
+                _Flake(node=node, pos=flake.pos, value=flake.value, phase=index * 0.8)
             )
         return self
+
+    def _make_flake(self, index: int) -> NodePath:
+        variants = ("a", "b", "c")
+        models_dir = self.services.config.content_dir / "models" / "props"
+        path = models_dir / f"snowflake-{variants[index % len(variants)]}.bam"
+        try:
+            node = load_model(self.services.loader, path, target_extent=_FLAKE_SIZE)
+            # Снежинка-иконка светится ровно и всегда развёрнута к камере.
+            node.set_light_off(1)
+            node.set_two_sided(True)
+            node.set_billboard_axis(self.services.base.cam, 0.0)
+            return node
+        except ModelError as exc:
+            _LOG.warning("снежинка %s: %s — рисую запасную", path.name, exc)
+            return make_snowflake(self.services.loader)
+
+    def _build_props(self) -> None:
+        models_dir = self.services.config.content_dir / "models" / "props"
+        for prop in self.spec.props:
+            path = models_dir / f"{prop.model}.bam"
+            try:
+                node = load_model(
+                    self.services.loader,
+                    path,
+                    target_height=prop.height or None,
+                )
+            except ModelError as exc:
+                _LOG.warning("проп %s пропущен: %s", prop.model, exc)
+                continue
+            node.set_scale(prop.scale)
+            node.set_h(prop.yaw)
+            node.set_pos(prop.pos.x, prop.pos.y, prop.pos.z)
+            node.reparent_to(self.services.render)
+            self._visuals.append(node)
 
     def fixed_update(self, player_position: Vec3) -> list[_Flake]:
         picked: list[_Flake] = []
@@ -186,10 +261,12 @@ class Level:
         return picked
 
     def frame_update(self, dt: float) -> None:
-        spin = 90.0 * dt
+        self._time += dt
         for flake in self._flakes:
-            if not flake.taken:
-                flake.node.set_h(flake.node.get_h() + spin)
+            if flake.taken:
+                continue
+            bob = math.sin(self._time * 2.4 + flake.phase) * _FLAKE_BOB
+            flake.node.set_z(flake.pos.z + bob)
 
     def destroy(self) -> None:
         for visual in self._visuals:

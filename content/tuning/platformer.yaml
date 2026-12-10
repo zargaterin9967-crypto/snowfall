@@ -31,6 +31,16 @@ camera:
   look_height: 0.8
   orbit_speed: 110.0
 
+player:
+  # модель из Kenney Blocky Characters (конвертируется tools/build_models.py)
+  model: content/models/characters/character-k.bam
+  height: 1.85
+  # модель смотрит в -Y, персонаж — в +Y
+  yaw: 180
+  bob_height: 0.04
+  lean_degrees: 7
+  accessories: true
+
 input:
   forward: [w, arrow_up]
   back: [s, arrow_down]

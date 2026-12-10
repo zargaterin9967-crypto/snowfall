@@ -52,12 +52,14 @@ class PhysicsWorld:
 
     # --- запросы ------------------------------------------------------------
 
-    def probe_ground(self, point: Vec3, distance: float = 0.3) -> bool:
-        """Есть ли твёрдая поверхность под точкой (обычно — под ступнями)."""
+    def probe_ground(self, point: Vec3, distance: float = 0.3) -> float | None:
+        """Расстояние до твёрдой поверхности под точкой или None."""
         start = LPoint3(point.x, point.y, point.z + 0.05)
         end = LPoint3(point.x, point.y, point.z - distance)
         hit = self.world.ray_test_closest(start, end, WORLD_QUERY_MASK)
-        return bool(hit.has_hit())
+        if not hit.has_hit():
+            return None
+        return point.z + 0.05 - hit.get_hit_pos().z
 
     @property
     def static_count(self) -> int:

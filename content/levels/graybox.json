@@ -16,7 +16,7 @@
 
     { "pos": [-4, 17, 1.2], "size": [3, 3, 3.4], "color": "wood" },
     { "pos": [5.5, 17, 2.0], "size": [1, 6, 5], "color": "pine" },
-    { "pos": [0, 24.5, 3.0], "size": [4, 4, 0.5], "color": "gold" }
+    { "pos": [0, 22.5, 2.6], "size": [4.5, 4.5, 0.5], "color": "gold" }
   ],
   "snowflakes": [
     { "pos": [0, -19, 1.0] },
@@ -28,7 +28,42 @@
     { "pos": [0, 3, 3.2] },
     { "pos": [0, 10, 1.2] },
     { "pos": [0, 17, 1.2] },
-    { "pos": [-4, 17, 3.6] },
-    { "pos": [0, 24.5, 3.9] }
+    { "pos": [-4, 17, 3.4] },
+    { "pos": [0, 21.3, 3.6] }
+  ],
+  "props": [
+    { "model": "tree-snow-a", "pos": [-10, -21, 0], "height": 2.8, "yaw": 10 },
+    { "model": "tree-snow-b", "pos": [-9.5, -13, 0], "height": 2.4, "yaw": 25 },
+    { "model": "tree-snow-c", "pos": [-10.5, -5, 0], "height": 3.0, "yaw": 0 },
+    { "model": "tree-snow-a", "pos": [-9, 2, 0], "height": 2.6, "yaw": 40 },
+    { "model": "tree-snow-b", "pos": [10, -20, 0], "height": 2.7, "yaw": 15 },
+    { "model": "tree-snow-a", "pos": [10.5, -13, 0], "height": 2.5, "yaw": 0 },
+    { "model": "tree-snow-c", "pos": [9.5, -4, 0], "height": 2.9, "yaw": 30 },
+    { "model": "tree-snow-b", "pos": [8.5, 3, 0], "height": 2.4, "yaw": 0 },
+    { "model": "tree-snow-a", "pos": [-5.2, 14.2, 0], "height": 2.5, "yaw": 0 },
+    { "model": "tree-snow-b", "pos": [4.6, 13.8, 0], "height": 2.6, "yaw": 20 },
+
+    { "model": "rocks-large", "pos": [11, -22.5, 0], "scale": 1.1 },
+    { "model": "rocks-small", "pos": [-11, 6.5, 0], "scale": 1.0 },
+
+    { "model": "sled", "pos": [2.6, -19.2, 0], "yaw": 25 },
+    { "model": "reindeer", "pos": [-4.9, 20.2, 0], "height": 1.3, "yaw": 95 },
+
+    { "model": "cabin-fence", "pos": [-4.4, 7.6, 0], "scale": 1.4, "yaw": 90 },
+    { "model": "cabin-fence", "pos": [-2.2, 7.6, 0], "scale": 1.4, "yaw": 90 },
+    { "model": "cabin-fence", "pos": [2.2, 7.6, 0], "scale": 1.4, "yaw": 90 },
+    { "model": "cabin-fence", "pos": [4.4, 7.6, 0], "scale": 1.4, "yaw": 90 },
+
+    { "model": "lantern", "pos": [1.5, 6.6, 0], "height": 1.2 },
+    { "model": "lantern", "pos": [1.5, 13.4, 0], "height": 1.2 },
+
+    { "model": "present-a-cube", "pos": [-2.4, 19.6, 0], "yaw": 15 },
+    { "model": "present-b-cube", "pos": [-3.1, 18.9, 0], "yaw": 40 },
+    { "model": "present-a-round", "pos": [-1.7, 18.6, 0], "yaw": 70 },
+
+    { "model": "tree-decorated-snow", "pos": [0, 22.5, 2.85], "height": 3.1, "yaw": 0 },
+    { "model": "present-a-cube", "pos": [1.4, 22.0, 2.85], "yaw": 20 },
+    { "model": "present-a-rectangle", "pos": [-1.3, 22.9, 2.85], "yaw": 50 },
+    { "model": "present-b-cube", "pos": [0.6, 23.6, 2.85], "yaw": 5 }
   ]
 }

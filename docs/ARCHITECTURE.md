@@ -82,8 +82,11 @@
 | `core/physics/world.py` | обёртка BulletWorld | panda3d.bullet | M0 |
 | `core/physics/character.py` | кинематический персонаж, ground-probe | world | M0 |
 | `core/camera/follow.py` | орбитальная камера с пружиной | math | M0 |
-| `core/render/materials.py` | плоские материалы, палитра | panda3d | M0 |
-| `core/render/graybox.py` | серые боксы, визуал персонажа | materials | M0 |
+| `core/render/materials.py` | плоские материалы, палитра sRGB → linear | panda3d | M0 |
+| `core/render/graybox.py` | серые боксы, аксессуары героя, blob-тень | materials | M0 |
+| `core/render/models.py` | нормализованная загрузка BAM (ступни на z=0) | panda3d | M1 |
+| `core/render/snow.py` | процедурный снегопад (GeomPoints) | panda3d | M1 |
+| `core/render/sky.py` | небо-сфера: градиент, звёзды | panda3d | M1 |
 | `core/debug/overlay.py` | оверлей с метриками | panda3d | M0 |
 | `core/settings/config.py` | TOML-конфиг приложения | — | M0 |
 | `core/tuning/store.py` | YAML-тюнинг + hot reload | — | M0 |
@@ -95,7 +98,6 @@
 | `core/save/*` | сохранения, миграции | — | M1 |
 | `core/audio/*` | шина, слои музыки | panda3d | M1 |
 | `core/ui/*` | виджет-кит | panda3d.direct | M1 |
-| `core/render/snow.py` | снегопад, следы | particles | M1 |
 | `core/assets/catalog.py` | каталог путей к ассетам | — | M1 |
 
 ---
@@ -257,7 +259,8 @@ class SnowflakeCollected:
 ```
 content/
 ├─ tuning/platformer.yaml    # числа геймплея, hot reload в dev
-├─ levels/<id>/level.json    # расстановка объектов
+├─ levels/graybox.json       # расстановка объектов (boxes, snowflakes, props)
+├─ models/                   # конвертированные .bam + текстуры (в git)
 └─ l10n/ru.json, en.json     # строки (M1)
 ```
 
@@ -272,17 +275,26 @@ content/
 ## 10. Ассеты
 
 ```
-assets/third_party/   # CC0-паки, как скачаны (не правим)
+assets/third_party/   # CC0-паки, как скачаны (не правим, в .gitignore)
 assets/source/        # наши .blend
 assets/export/        # .glb для сборки
-assets/build/         # .bam (генерируется, в .gitignore)
+assets/build/         # промежуточные .bam (генерируется, в .gitignore)
+content/models/       # .bam + текстуры для рантайма (в git)
 ```
 
-Пайплайн: `Blender → glb → gltf2bam → bam`. В рантайме грузим `.bam`.
+Пайплайн: `Blender → glb → gltf2bam → bam`. В рантайме грузим `.bam`,
+исходные GLB Kenney конвертируются `tools/build_models.py`
+(`gltf2bam --textures copy --legacy-materials`).
 Правила: 1 юнит = 1 м, пивот у ступней, `+Y` — вперёд, материалы с именем `<asset>_mat`.
 
-Нормализация Kenney: паки в «блоках», поэтому при импорте масштаб приводится
-к метрам через таблицу `assets/scale_table.yaml` (M1), а не «на глаз» в коде.
+Нормализация габаритов выполняется при загрузке в `core/render/models.py`
+(масштаб к целевой высоте или габариту, центр по X/Y, ступни на z=0),
+а не «на глаз» в игровом коде. Модели Kenney смотрят в **-Y** —
+персонажу в тюнинге задан `yaw: 180`.
+
+Правило цвета: окно работает с `framebuffer-srgb true`, поэтому палитра
+в `core/render/materials.py` задаётся значениями sRGB, а `color()` переводит
+их в линейные. Новые цвета добавляются в `PALETTE`, а не хардкодятся.
 
 ---
 

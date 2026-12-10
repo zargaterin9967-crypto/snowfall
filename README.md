@@ -10,38 +10,50 @@
 | [docs/CONCEPT.md](docs/CONCEPT.md) | концепция игры, механики, уровни, scope |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | слои, паттерны, контракты, правила |
 | [docs/ASSETS.md](docs/ASSETS.md) | сторонние CC0-ассеты и пайплайн |
+| [docs/SETUP.md](docs/SETUP.md) | перенос на другой ПК, установка, проверки |
 | [docs/adr/](docs/adr/) | принятые архитектурные решения |
 
-## Что готово (M0)
+## Что готово (M0 + M1)
 
 - кинематический контроллер на Bullet: бег, прыжок, двойной прыжок,
   coyote-time 0.12 с, jump buffer 0.15 с, переменная высота прыжка;
 - фиксированный шаг симуляции 1/60 с и интерполяция визуала между тиками;
 - орбитальная камера с пружинным сглаживанием и зумом;
 - песочница «Серый двор»: ступени, узкий мост, яма, башня под двойной прыжок, стена;
-- снежинки-собирашки, HUD, пауза, отладочный оверлей;
+- персонаж Kenney Blocky Characters (модель, шапка и шарф, bob/lean, тень);
+- конвейер GLB → BAM (`tools/build_models.py`), декор уровня: ёлки, подарки,
+  фонарь, забор, сани, олень, камни, сугробы;
+- снежинки-собирашки из Kenney, процедурный снегопад и небо со звёздами;
+- sRGB-корректная палитра; HUD, пауза, отладочный оверлей;
+- ввод: `Space` принадлежит `ActionMap`, меню его не отбирает (регрессия в тестах);
 - контент в JSON/YAML с горячей перезагрузкой тюнинга в dev-режиме;
-- 33 теста + headless-смоук, `ruff` без замечаний.
+- 34 теста + headless-смоук, `ruff` без замечаний.
 
-Скриншоты: `docs/shots/m0.png` — вид игры, `docs/shots/m0-wide.png` — обзор уровня.
+Скриншоты: `docs/shots/m1.png` — вид игры, `docs/shots/m1-wide.png` — обзор
+уровня, `docs/shots/characters.png` — лист персонажей для выбора скина.
 
 ## Окружение
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -U pip
-.\.venv\Scripts\python.exe -m pip install panda3d panda3d-gltf pyyaml pytest ruff
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
-Python 3.13: под 3.15 колёс Panda3D пока нет.
+Python 3.13: под 3.15 колёс Panda3D пока нет. Подробно про перенос на другую
+машину — [docs/SETUP.md](docs/SETUP.md).
 
 ## Ассеты
 
 ```powershell
 .\.venv\Scripts\python.exe tools\fetch_assets.py
+.\.venv\Scripts\python.exe tools\build_models.py
 ```
 
-Скачивает CC0-паки в `assets/third_party/` (идемпотентно, `--force` для перекачки).
+`fetch_assets.py` скачивает CC0-паки Kenney в `assets/third_party/`
+(идемпотентно, `--force` для перекачки). `build_models.py` конвертирует
+GLB → BAM в `content/models/` — эти файлы уже лежат в репозитории, поэтому
+для запуска игры скачивать паки не нужно.
 
 ## Запуск
 
@@ -76,9 +88,13 @@ Python 3.13: под 3.15 колёс Panda3D пока нет.
 скорости, coyote-time, буфер, сила двойного прыжка, камера, биндинги.
 В запущенной игре файл перечитывается на лету (раз в 0.5 с).
 
-Уровень — `content/levels/graybox.json`: список боксов `pos/size/color/grid`
-и снежинок `pos/value`. Формат версионирован (`version: 1`), ошибки валидации
-сообщают точный путь до поля.
+Уровень — `content/levels/graybox.json`: список боксов `pos/size/color/grid`,
+снежинок `pos/value` и декоративных `props` (модель, позиция, высота, поворот).
+Формат версионирован (`version: 1`), ошибки валидации сообщают точный путь до поля.
+
+Модель персонажа выбирается там же, в тюнинге: `player.model` (сейчас
+`content/models/characters/character-k.bam`), плюс `height`, `yaw` и аксессуары.
+Листы для выбора скина — `docs/shots/characters.png` и `characters-back.png`.
 
 ## Тесты и проверки
 
@@ -96,9 +112,16 @@ Python 3.13: под 3.15 колёс Panda3D пока нет.
 # числа «ощущения»: высота прыжка, скорость бега, время приземления
 .\.venv\Scripts\python.exe tools\feel_probe.py
 
+# прыжок по реальному пути меню → игра (регрессия ввода)
+.\.venv\Scripts\python.exe tools\jump_check.py
+
 # скриншот сцены (offscreen) и обзор уровня
-.\.venv\Scripts\python.exe tools\screenshot.py m0
-.\.venv\Scripts\python.exe tools\screenshot.py m0-wide --wide
+.\.venv\Scripts\python.exe tools\screenshot.py m1
+.\.venv\Scripts\python.exe tools\screenshot.py m1-wide --wide
+
+# контактные листы персонажей и крупный план героя
+.\.venv\Scripts\python.exe tools\character_sheet.py
+.\.venv\Scripts\python.exe tools\hero_shot.py
 ```
 
 ## Структура
@@ -107,10 +130,10 @@ Python 3.13: под 3.15 колёс Panda3D пока нет.
 snowfall/            пакет игры
 ├─ core/             движковые подсистемы (не знают про геймплей)
 └─ modes/platformer/ геймплей платформера
-content/             данные: тюнинг, уровни
+content/             данные: тюнинг, уровни, конвертированные модели (models/)
 assets/              third_party (CC0), source, export, build
 tools/               скрипты сборки, загрузки ассетов, проверок
-docs/                концепция, архитектура, ADR, скриншоты
+docs/                концепция, архитектура, ADR, SETUP, скриншоты
 tests/               unit + headless
 ```
 

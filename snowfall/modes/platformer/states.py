@@ -12,10 +12,12 @@ from snowfall.core.app.states import AppState
 from snowfall.core.camera.follow import CameraConfig, FollowCamera
 from snowfall.core.events.bus import LevelRestarted, SnowflakeCollected
 from snowfall.core.math.vec3 import Vec3
+from snowfall.core.render.sky import make_sky
+from snowfall.core.render.snow import Snowfall
 from snowfall.core.ui.hud import Hud
 from snowfall.modes.platformer.level import Level, load_level
 from snowfall.modes.platformer.movement import MoveCommand, MoveConfig
-from snowfall.modes.platformer.player import Player
+from snowfall.modes.platformer.player import Player, PlayerSkin
 
 __all__ = ["MainMenuState", "PlayState", "PauseState"]
 
@@ -64,15 +66,21 @@ class MainMenuState(AppState):
             ),
         ]
         self.base.accept("enter", self._start)
-        self.base.accept("space", self._start)
         self.base.accept("escape", self.base.user_exit)
 
     def exit(self) -> None:
         for text in self._texts:
             text.destroy()
         self._texts.clear()
-        for key in ("enter", "space", "escape"):
+        # Только свои события: "space" принадлежит ActionMap, его трогать нельзя.
+        for key in ("enter", "escape"):
             self.base.ignore(key)
+
+    def frame_update(self, dt: float, alpha: float) -> None:
+        # Прыжок — то же действие, что и в игре: отдельная привязка "space"
+        # здесь перетёрла бы ActionMap при выходе из меню.
+        if self.services.actions.take_pressed("jump"):
+            self._start()
 
     def _start(self) -> None:
         self.services.machine.replace(PlayState(self.services))
@@ -90,6 +98,8 @@ class PlayState(AppState):
         self.player: Player | None = None
         self.camera: FollowCamera | None = None
         self.hud: Hud | None = None
+        self.sky: object | None = None
+        self.snow: Snowfall | None = None
 
     # --- жизненный цикл -----------------------------------------------------
 
@@ -97,12 +107,15 @@ class PlayState(AppState):
         section = self.services.tuning.section("platformer")
         move_config = MoveConfig.from_mapping(section)
         camera_config = CameraConfig.from_mapping(section.get("camera"))
+        skin = PlayerSkin.from_mapping(section.get("player"))
 
         self.level = Level(self.services, load_level(self.level_path)).build()
-        self.player = Player(self.services, self.level.spawn, move_config)
+        self.player = Player(self.services, self.level.spawn, move_config, skin)
         self.camera = FollowCamera(self.base.camera, camera_config)
         self.camera.snap(self.player.position)
         self.hud = Hud(self.base, self.services.font)
+        self.sky = make_sky(self.services.loader, self.base.camera)
+        self.snow = Snowfall().attach(self.services.render)
 
         self.services.actions.set_enabled(True)
         self.base.accept("escape", self._pause)
@@ -132,6 +145,12 @@ class PlayState(AppState):
         if self.hud is not None:
             self.hud.destroy()
             self.hud = None
+        if self.snow is not None:
+            self.snow.destroy()
+            self.snow = None
+        if self.sky is not None:
+            self.sky.remove_node()  # type: ignore[attr-defined]
+            self.sky = None
 
     # --- симуляция ----------------------------------------------------------
 
@@ -159,6 +178,8 @@ class PlayState(AppState):
         self.player.frame_update(dt, alpha)
         self._update_camera(dt)
         self.level.frame_update(dt)
+        if self.snow is not None:
+            self.snow.update(dt, self.player.position)
 
         if self.hud is not None:
             self.hud.update(

@@ -1,0 +1,58 @@
+"""Загрузка внешних моделей (BAM) с нормализацией размера.
+
+Модели Kenney приходят в сантиметровых масштабах и с разным «нулём»,
+поэтому все они проходят через один загрузчик: приводим к нужной высоте,
+центрируем по X/Y и ставим ступни на z=0.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from panda3d.core import Filename, NodePath
+
+__all__ = ["ModelError", "load_model"]
+
+
+class ModelError(RuntimeError):
+    pass
+
+
+def load_model(
+    loader: Any,
+    path: Path | str,
+    *,
+    target_height: float | None = None,
+    target_extent: float | None = None,
+) -> NodePath:
+    path = Path(path)
+    if not path.exists():
+        raise ModelError(f"нет файла модели: {path}")
+
+    node = loader.load_model(Filename.from_os_specific(str(path)))
+    if node is None or node.is_empty():
+        raise ModelError(f"модель не загрузилась: {path}")
+
+    root = NodePath(f"{path.stem}-root")
+    node.reparent_to(root)
+
+    if target_height and target_height > 0.0:
+        low, high = node.get_tight_bounds()
+        height = max(high.z - low.z, 1e-6)
+        node.set_scale(target_height / height)
+    elif target_extent and target_extent > 0.0:
+        low, high = node.get_tight_bounds()
+        size = high - low
+        extent = max(size.x, size.y, size.z, 1e-6)
+        node.set_scale(target_extent / extent)
+
+    # Габариты уже с учётом масштаба: get_tight_bounds возвращает их
+    # в системе координат родителя.
+    low, high = node.get_tight_bounds()
+    node.set_pos(
+        -(low.x + high.x) * 0.5,
+        -(low.y + high.y) * 0.5,
+        -low.z,
+    )
+    return root
