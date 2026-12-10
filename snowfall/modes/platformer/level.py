@@ -15,6 +15,7 @@ from snowfall.core.app.services import Services
 from snowfall.core.math.vec3 import Vec3
 from snowfall.core.render.graybox import make_box, make_snowflake
 from snowfall.core.render.models import ModelError, load_model
+from snowfall.core.render.sprites import wrap_billboard_spin
 
 __all__ = [
     "LevelError",
@@ -32,6 +33,9 @@ SUPPORTED_VERSION = 1
 PICKUP_RADIUS = 0.9
 _FLAKE_SIZE = 0.72
 _FLAKE_BOB = 0.09
+_FLAKE_SWAY = 0.025
+_FLAKE_SPIN = 55.0  # градусов в секунду
+_FLAKE_PULSE = 0.06
 
 
 class LevelError(RuntimeError):
@@ -166,6 +170,7 @@ def load_level(path: Path) -> LevelSpec:
 @dataclass(slots=True)
 class _Flake:
     node: NodePath
+    spin: NodePath
     pos: Vec3
     value: int
     phase: float = 0.0
@@ -206,28 +211,40 @@ class Level:
         self._build_props()
 
         for index, flake in enumerate(self.spec.snowflakes):
-            node = self._make_flake(index)
+            node, spin = self._make_flake(index)
             node.set_pos(flake.pos.x, flake.pos.y, flake.pos.z)
             node.reparent_to(self.services.render)
             self._flakes.append(
-                _Flake(node=node, pos=flake.pos, value=flake.value, phase=index * 0.8)
+                _Flake(
+                    node=node,
+                    spin=spin,
+                    pos=flake.pos,
+                    value=flake.value,
+                    phase=index * 0.8,
+                )
             )
         return self
 
-    def _make_flake(self, index: int) -> NodePath:
+    def _make_flake(self, index: int) -> tuple[NodePath, NodePath]:
         variants = ("a", "b", "c")
         models_dir = self.services.config.content_dir / "models" / "props"
         path = models_dir / f"snowflake-{variants[index % len(variants)]}.bam"
         try:
-            node = load_model(self.services.loader, path, target_extent=_FLAKE_SIZE)
+            model = load_model(self.services.loader, path, target_extent=_FLAKE_SIZE)
             # Снежинка-иконка светится ровно и всегда развёрнута к камере.
-            node.set_light_off(1)
-            node.set_two_sided(True)
-            node.set_billboard_axis(self.services.base.cam, 0.0)
-            return node
+            model.set_light_off(1)
+            model.set_two_sided(True)
         except ModelError as exc:
             _LOG.warning("снежинка %s: %s — рисую запасную", path.name, exc)
-            return make_snowflake(self.services.loader)
+            model = make_snowflake(self.services.loader)
+
+        # Внешний узел смотрит в камеру, внутренний вращается в её плоскости.
+        # Так билборд не «съедает» вращение иконки.
+        return wrap_billboard_spin(
+            model,
+            self.services.base.cam,
+            f"snowflake-{index}",
+        )
 
     def _build_props(self) -> None:
         models_dir = self.services.config.content_dir / "models" / "props"
@@ -266,7 +283,16 @@ class Level:
             if flake.taken:
                 continue
             bob = math.sin(self._time * 2.4 + flake.phase) * _FLAKE_BOB
-            flake.node.set_z(flake.pos.z + bob)
+            sway_x = math.sin(self._time * 1.1 + flake.phase) * _FLAKE_SWAY
+            sway_y = math.cos(self._time * 0.9 + flake.phase * 1.3) * _FLAKE_SWAY
+            flake.node.set_pos(
+                flake.pos.x + sway_x,
+                flake.pos.y + sway_y,
+                flake.pos.z + bob,
+            )
+            flake.spin.set_r((self._time * _FLAKE_SPIN + flake.phase * 45.0) % 360.0)
+            pulse = 1.0 + _FLAKE_PULSE * math.sin(self._time * 3.0 + flake.phase)
+            flake.spin.set_scale(pulse)
 
     def destroy(self) -> None:
         for visual in self._visuals:

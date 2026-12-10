@@ -196,6 +196,7 @@ class PlayState(AppState):
             self.services.events.publish(
                 SnowflakeCollected(amount=flake.value, position=flake.pos)
             )
+            self.player.puffs.burst(flake.pos)
             if self.sfx is not None:
                 self.sfx.play("collect", volume=0.42, rate=1.25, jitter=0.05)
 

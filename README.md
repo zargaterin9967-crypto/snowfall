@@ -26,7 +26,8 @@
   снежная пыль из-под ног; шапка и шарф едут за головой и торсом;
 - конвейер GLB → BAM (`tools/build_models.py`), декор уровня: ёлки, подарки,
   фонарь, забор, сани, олень, камни, сугробы;
-- снежинки-собирашки из Kenney, процедурный снегопад и небо со звёздами;
+- снежинки-собирашки из Kenney: вращение в плоскости экрана, пульсация,
+  покачивание; процедурный снегопад и небо со звёздами;
 - цель уровня: собрать все снежинки → таймер, экран «Уровень пройден»,
   рестарт по `Enter`;
 - звук (Kenney, CC0): хруст снега на шагах, прыжок/приземление, сбор
@@ -38,7 +39,8 @@
 
 Скриншоты: `docs/shots/m1.png` — вид игры, `docs/shots/m1-wide.png` — обзор
 уровня, `docs/shots/m2.png` — кадр шага, `docs/shots/anim-walk.png` — шесть фаз
-походки, `docs/shots/jump.png` — поза в прыжке, `docs/shots/win.png` — финиш;
+походки, `docs/shots/snowflake-anim.png` — фазы вращения снежинки,
+`docs/shots/jump.png` — поза в прыжке, `docs/shots/win.png` — финиш;
 `docs/shots/characters.png` — лист персонажей для выбора скина.
 
 ## Окружение
@@ -136,8 +138,9 @@ GLB → BAM в `content/models/` — эти файлы уже лежат в ре
 .\.venv\Scripts\python.exe tools\screenshot.py jump --jump
 .\.venv\Scripts\python.exe tools\screenshot.py win --win
 
-# контактный лист походки (6 фаз), листы персонажей и крупный план героя
+# контактный лист походки (6 фаз), вращение снежинки, листы персонажей и герой
 .\.venv\Scripts\python.exe tools\anim_sheet.py
+.\.venv\Scripts\python.exe tools\flake_sheet.py
 .\.venv\Scripts\python.exe tools\character_sheet.py
 .\.venv\Scripts\python.exe tools\hero_shot.py
 ```

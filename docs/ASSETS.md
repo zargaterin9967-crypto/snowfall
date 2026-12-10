@@ -52,7 +52,7 @@
 | Ассет | Роль |
 |---|---|
 | `character-k` (Blocky Characters) | текущий скин героя; альтернативы — `character-a…r` |
-| `snowflake-a/b/c` (Holiday Kit) | снежинки-собирашки: билборд к камере, покачивание |
+| `snowflake-a/b/c` (Holiday Kit) | снежинки-собирашки: билборд к камере, вращение в плоскости экрана, пульсация, покачивание |
 | `tree-snow-a/b/c`, `tree-decorated-snow` | ёлки уровня и цель |
 | `present-a/b-*`, `sled`, `reindeer`, `lantern`, `cabin-fence`, `rocks-*`, `snow-*` | декор «Серого двора» |
 | `footstep_snow_000…004` (Impact Sounds) | шаги по снегу → `content/audio/step-*.ogg` |

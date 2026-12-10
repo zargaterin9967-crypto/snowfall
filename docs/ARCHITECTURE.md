@@ -84,6 +84,7 @@
 | `core/camera/follow.py` | орбитальная камера с пружиной | math | M0 |
 | `core/render/materials.py` | плоские материалы, палитра sRGB → linear | panda3d | M0 |
 | `core/render/graybox.py` | серые боксы, аксессуары героя, blob-тень | materials | M0 |
+| `core/render/sprites.py` | билборд со спином: центрирование иконки, `billboard → spin` | panda3d | M1 |
 | `core/render/models.py` | нормализованная загрузка BAM (ступни на z=0) | panda3d | M1 |
 | `core/render/rig.py` | процедурная анимация суставов блочной модели | panda3d | M1 |
 | `core/render/footsteps.py` | пул снежной пыли из-под ног | panda3d | M1 |
