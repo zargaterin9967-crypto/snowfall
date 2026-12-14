@@ -67,6 +67,8 @@ def test_crouch_pose_shortens_legs_and_lowers_torso() -> None:
     assert leg.get_z() < 0.8
     assert leg.get_scale().z < 0.8
     assert model.find("**/arm-left").get_p() < -8.0
+    # Корпус наклоняется именно вперёд (положительный pitch), а не назад.
+    assert rig.torso.get_p() > 8.0
     # Ноги укорачиваются, корпус опускается вслед за бёдрами и ещё проседает.
     assert rig.torso.get_z() < 0.7 - 0.3
 

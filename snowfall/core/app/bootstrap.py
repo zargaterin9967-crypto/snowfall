@@ -50,6 +50,7 @@ win-size {window.width} {window.height}
 window-title {window.title}
 framebuffer-srgb true
 sync-video {'true' if window.vsync else 'false'}
+fullscreen {'true' if window.fullscreen else 'false'}
 show-frame-rate-meter {'true' if config.show_fps else 'false'}
 notify-level warning
 """,
@@ -107,24 +108,24 @@ class SnowfallApp(ShowBase):
 
     def _setup_environment(self) -> None:
         ambient = AmbientLight("ambient")
-        ambient.set_color(LColor(0.38, 0.43, 0.54, 1.0))
+        ambient.set_color(LColor(0.18, 0.28, 0.50, 1.0))
         self.render.set_light(self.render.attach_new_node(ambient))
 
         sun = DirectionalLight("sun")
-        sun.set_color(LColor(0.58, 0.56, 0.50, 1.0))
+        sun.set_color(LColor(0.88, 0.74, 0.52, 1.0))
         sun_node = self.render.attach_new_node(sun)
-        sun_node.set_hpr(195.0, -60.0, 0.0)
+        sun_node.set_hpr(35.0, -55.0, 0.0)
         self.render.set_light(sun_node)
 
         fill = DirectionalLight("fill")
-        fill.set_color(LColor(0.24, 0.30, 0.44, 1.0))
+        fill.set_color(LColor(0.12, 0.26, 0.55, 1.0))
         fill_node = self.render.attach_new_node(fill)
-        fill_node.set_hpr(15.0, -20.0, 0.0)
+        fill_node.set_hpr(215.0, -25.0, 0.0)
         self.render.set_light(fill_node)
 
         fog = Fog("fog")
-        fog.set_color(0.08, 0.12, 0.19)
-        fog.set_exp_density(0.007)
+        fog.set_color(0.05, 0.10, 0.20)
+        fog.set_exp_density(0.006)
         self.render.set_fog(fog)
 
         self.render.set_antialias(AntialiasAttrib.MAuto)

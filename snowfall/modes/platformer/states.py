@@ -31,7 +31,7 @@ from snowfall.modes.platformer.player import Player, PlayerSkin
 __all__ = ["MainMenuState", "PlayState", "PauseState"]
 
 _FALL_LIMIT_Z = -12.0
-_HINT = "WASD — бег, Shift — присед, Space — прыжок (×2), Q/E — камера, Esc — пауза"
+_HINT = "WASD — движение, Shift — присед, Space — прыжок (×2), Esc — пауза"
 
 
 class MainMenuState(AppState):
@@ -113,6 +113,9 @@ class PlayState(AppState):
         self.elapsed = 0.0
         self._won = False
         self._win_texts: list[Any] = []
+        # Сколько секунд игрок стоит без ввода: камера ждёт и затем мягко
+        # доворачивается за спину, не мешая движению боком (A/D).
+        self._idle_time = 0.0
 
     # --- жизненный цикл -----------------------------------------------------
 
@@ -121,6 +124,7 @@ class PlayState(AppState):
         move_config = MoveConfig.from_mapping(section)
         camera_config = CameraConfig.from_mapping(section.get("camera"))
         skin = PlayerSkin.from_mapping(section.get("player"))
+        self._idle_time = 0.0
 
         self.level = Level(self.services, load_level(self.level_path)).build()
         self.player = Player(self.services, self.level.spawn, move_config, skin)
@@ -204,7 +208,7 @@ class PlayState(AppState):
             self._win()
 
         if self.player.position.z < _FALL_LIMIT_Z:
-            self.player.respawn(self.level.spawn)
+            self._respawn()
             self.services.events.publish(LevelRestarted(reason="fall"))
 
     def frame_update(self, dt: float, alpha: float) -> None:
@@ -293,7 +297,7 @@ class PlayState(AppState):
 
     def _command(self) -> MoveCommand:
         actions = self.services.actions
-        # Движение относительно камеры: вперёд — туда, куда она смотрит.
+        # Движение относительно камеры: A/D — боком, W/S — вперёд/назад.
         yaw = self.camera.yaw_radians if self.camera else 0.0
         forward = Vec3(-math.sin(yaw), math.cos(yaw), 0.0)
         right = Vec3(math.cos(yaw), math.sin(yaw), 0.0)
@@ -312,9 +316,21 @@ class PlayState(AppState):
         if self.camera is None or self.player is None:
             return
         actions = self.services.actions
-        turn = actions.axis("cam_left", "cam_right")
-        if turn:
-            self.camera.orbit(turn * self.camera.config.orbit_speed * dt, 0.0)
+        has_input = (
+            abs(actions.axis("back", "forward")) > 0.01
+            or abs(actions.axis("left", "right")) > 0.01
+        )
+        speed = math.hypot(self.player.velocity.x, self.player.velocity.y)
+        if has_input or not self.player.grounded or speed > 0.25:
+            self._idle_time = 0.0
+        else:
+            self._idle_time += dt
+
+        # Ручного вращения камеры нет. Пока игрок движется (в том числе
+        # боком), камера держит направление, чтобы A/D не закручивали взгляд.
+        # Когда он уже стоит, камера плавно встаёт за спину.
+        if self._idle_time >= self.camera.config.align_delay:
+            self.camera.follow(self.player.facing, dt)
         self.camera.update(self.player.position, dt)
 
     def _zoom_in(self) -> None:
@@ -334,8 +350,16 @@ class PlayState(AppState):
         self.services.machine.replace(PlayState(self.services, self.level_path))
 
     def _teleport_to_spawn(self) -> None:
-        if self.player is not None and self.level is not None:
-            self.player.respawn(self.level.spawn)
+        self._respawn()
+
+    def _respawn(self) -> None:
+        if self.player is None or self.level is None:
+            return
+        self.player.respawn(self.level.spawn)
+        self._idle_time = 0.0
+        if self.camera is not None:
+            self.camera.yaw = 0.0
+            self.camera.snap(self.player.position)
 
     def _update_overlay(self) -> None:
         overlay = self.services.overlay

@@ -30,7 +30,9 @@ camera:
   pitch: 16.0
   stiffness: 9.0
   look_height: 0.8
-  orbit_speed: 110.0
+  # Автодоворот за спину, когда игрок уже стоит (после align_delay секунд).
+  follow_stiffness: 8.0
+  align_delay: 0.35
 
 player:
   # модель из Kenney Blocky Characters (конвертируется tools/build_models.py)
@@ -51,5 +53,3 @@ input:
   right: [d, arrow_right]
   jump: [space]
   crouch: [shift, lshift, rshift]
-  cam_left: [q]
-  cam_right: [e]

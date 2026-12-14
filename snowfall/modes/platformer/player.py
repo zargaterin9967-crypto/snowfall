@@ -128,6 +128,11 @@ class Player:
     def crouching(self) -> bool:
         return self.state.crouching
 
+    @property
+    def facing(self) -> float:
+        """Текущий сглаженный угол корпуса (H, градусы) для следящей камеры."""
+        return self._facing
+
     # --- цикл ---------------------------------------------------------------
 
     def tick(self, dt: float, command: MoveCommand) -> None:

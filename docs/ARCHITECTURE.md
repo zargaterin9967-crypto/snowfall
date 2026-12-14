@@ -81,7 +81,7 @@
 | `core/app/bootstrap.py` | prc-настройки, создание ShowBase | всё | M0 |
 | `core/physics/world.py` | обёртка BulletWorld | panda3d.bullet | M0 |
 | `core/physics/character.py` | кинематический персонаж, ground-probe | world | M0 |
-| `core/camera/follow.py` | орбитальная камера с пружиной | math | M0 |
+| `core/camera/follow.py` | следящая камера: пружина, автодоворот в покое | math | M0 |
 | `core/render/materials.py` | плоские материалы, палитра sRGB → linear | panda3d | M0 |
 | `core/render/graybox.py` | серые боксы, аксессуары героя, blob-тень | materials | M0 |
 | `core/render/sprites.py` | билборд со спином: центрирование иконки, `billboard → spin` | panda3d | M1 |
@@ -125,7 +125,7 @@ Panda3D task (каждый кадр)
 │   ├─ BlockyRig.update(speed, grounded)   # суставы, торс, голова
 │   ├─ SnowPuffs.update(dt)                # пыль из-под ног
 │   └─ EventBus: Footstep/Jumped/Landed → Sfx
-├─ Camera.update(target, dt)
+├─ Camera.follow(facing, dt) + update(...) # автодоворот только в покое
 ├─ HUD.update(...)                         # не чаще 4 раз/с для текста
 └─ DebugOverlay.update(...)
 ```
@@ -429,7 +429,7 @@ StateMachine ──push/pop/replace──► AppState
 - [ ] Проект запускается одной командой, окно 1280×720.
 - [ ] Меню → уровень → пауза → выход работают, без утечек NodePath.
 - [ ] Прыжок, двойной прыжок, coyote-time, jump buffer, переменная высота.
-- [ ] Камера следует с пружиной, крутится Q/E, зум колесом, не уходит под пол.
+- [ ] Камера следует с пружиной, в покое сама встаёт за спину, зум колесом, не уходит под пол.
 - [ ] Серый бокс с 8+ испытаниями (ступени, пропасть, узкий мост, стена).
 - [ ] Снежинки собираются, счётчик в HUD, событие в шине.
 - [ ] `pytest` зелёный, включая headless-смоук.

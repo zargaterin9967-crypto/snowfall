@@ -9,11 +9,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from panda3d.core import NodePath
+from panda3d.core import LColor, NodePath, PointLight
+from panda3d.core import Vec3 as PandaVec3
 
 from snowfall.core.app.services import Services
 from snowfall.core.math.vec3 import Vec3
-from snowfall.core.render.graybox import make_box, make_snowflake
+from snowfall.core.render.graybox import (
+    make_blob_shadow,
+    make_box,
+    make_glow,
+    make_snowflake,
+)
 from snowfall.core.render.models import ModelError, load_model
 from snowfall.core.render.sprites import wrap_billboard_spin
 
@@ -183,6 +189,7 @@ class Level:
         self.spec = spec
         self.collected = 0
         self._visuals: list[NodePath] = []
+        self._lights: list[NodePath] = []
         self._flakes: list[_Flake] = []
         self._time = 0.0
 
@@ -240,11 +247,19 @@ class Level:
 
         # Внешний узел смотрит в камеру, внутренний вращается в её плоскости.
         # Так билборд не «съедает» вращение иконки.
-        return wrap_billboard_spin(
+        root, spin = wrap_billboard_spin(
             model,
             self.services.base.cam,
             f"snowflake-{index}",
         )
+        glow = make_glow(
+            self.services.base.cam,
+            size=1.15,
+            tint=(0.55, 0.86, 1.0),
+            name=f"snowflake-glow-{index}",
+        )
+        glow.reparent_to(root)
+        return root, spin
 
     def _build_props(self) -> None:
         models_dir = self.services.config.content_dir / "models" / "props"
@@ -264,6 +279,37 @@ class Level:
             node.set_pos(prop.pos.x, prop.pos.y, prop.pos.z)
             node.reparent_to(self.services.render)
             self._visuals.append(node)
+
+            # Мягкая контактная тень: без неё низкие пропсы «висят» над снегом.
+            radius = 0.5
+            bounds = node.get_tight_bounds()
+            if bounds is not None:
+                low, high = bounds
+                radius = max(high.x - low.x, high.y - low.y) * 0.45
+            shadow = make_blob_shadow(self.services.loader, max(0.28, min(radius, 1.5)))
+            shadow.set_pos(prop.pos.x, prop.pos.y, prop.pos.z + 0.012)
+            shadow.reparent_to(self.services.render)
+            self._visuals.append(shadow)
+
+            if prop.model == "lantern":
+                light = PointLight(f"lantern-light-{len(self._visuals)}")
+                light.set_color(LColor(1.0, 0.58, 0.22, 1.0))
+                light.set_attenuation(PandaVec3(1.0, 0.10, 0.025))
+                light.set_max_distance(8.0)
+                light_node = self.services.render.attach_new_node(light)
+                light_node.set_pos(prop.pos.x, prop.pos.y, prop.pos.z + 1.12)
+                self.services.render.set_light(light_node)
+                self._lights.append(light_node)
+
+                glow = make_glow(
+                    self.services.base.cam,
+                    size=1.7,
+                    tint=(1.0, 0.58, 0.20),
+                    name=f"lantern-glow-{len(self._visuals)}",
+                )
+                glow.set_pos(prop.pos.x, prop.pos.y, prop.pos.z + 1.12)
+                glow.reparent_to(self.services.render)
+                self._visuals.append(glow)
 
     def fixed_update(self, player_position: Vec3) -> list[_Flake]:
         picked: list[_Flake] = []
@@ -298,6 +344,10 @@ class Level:
         for visual in self._visuals:
             visual.remove_node()
         self._visuals.clear()
+        for light in self._lights:
+            self.services.render.clear_light(light)
+            light.remove_node()
+        self._lights.clear()
         for flake in self._flakes:
             flake.node.remove_node()
         self._flakes.clear()

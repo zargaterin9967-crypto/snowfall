@@ -5,9 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from panda3d.core import (
+    CardMaker,
     LColor,
     Material,
     NodePath,
+    PNMImage,
+    Texture,
     TextureStage,
     TransparencyAttrib,
 )
@@ -30,6 +33,7 @@ __all__ = [
     "make_hero_scarf",
     "make_snowflake",
     "make_blob_shadow",
+    "make_glow",
 ]
 
 _BOX_MODEL = "models/box"
@@ -178,8 +182,8 @@ def make_blob_shadow(loader: Any, radius: float = 0.55) -> NodePath:
     model.set_scale(radius, radius * 0.85, 0.02)
 
     material = Material("shadow")
-    shade = srgb_to_linear(0.04)
-    material.set_base_color(LColor(shade, shade * 1.2, shade * 1.8, 0.30))
+    shade = srgb_to_linear(0.02)
+    material.set_base_color(LColor(shade, shade * 1.2, shade * 1.8, 0.42))
     material.set_diffuse(LColor(0.0, 0.0, 0.0, 1.0))
     material.set_ambient(LColor(0.0, 0.0, 0.0, 1.0))
     material.set_emission(LColor(0.0, 0.0, 0.0, 1.0))
@@ -190,4 +194,54 @@ def make_blob_shadow(loader: Any, radius: float = 0.55) -> NodePath:
     root.set_light_off(1)
     root.set_depth_write(False)
     root.set_bin("transparent", 40)
+    return root
+
+
+_GLOW: Texture | None = None
+
+
+def _glow_texture(size: int = 96) -> Texture:
+    global _GLOW
+    if _GLOW is not None:
+        return _GLOW
+    image = PNMImage(size, size, 4)
+    center = (size - 1) * 0.5
+    for y in range(size):
+        for x in range(size):
+            dx = (x - center) / center
+            dy = (y - center) / center
+            dist = min(1.0, (dx * dx + dy * dy) ** 0.5)
+            alpha = (1.0 - dist) ** 2.2 * 0.82
+            image.set_xel_a(x, y, 1.0, 1.0, 1.0, alpha)
+    texture = Texture("glow")
+    texture.load(image)
+    texture.set_format(Texture.F_rgba)
+    texture.set_wrap_u(Texture.WM_clamp)
+    texture.set_wrap_v(Texture.WM_clamp)
+    texture.set_minfilter(Texture.FT_linear)
+    texture.set_magfilter(Texture.FT_linear)
+    _GLOW = texture
+    return texture
+
+
+def make_glow(
+    camera: NodePath,
+    size: float = 1.0,
+    tint: tuple[float, float, float] = (1.0, 0.72, 0.36),
+    name: str = "glow",
+) -> NodePath:
+    """Мягкий ореол-билборд для фонарей, снежинок и будущих огней."""
+    cm = CardMaker(name)
+    cm.set_frame(-1.0, 1.0, -1.0, 1.0)
+    root = NodePath(cm.generate())
+    root.set_texture(_glow_texture())
+    root.set_transparency(TransparencyAttrib.MAlpha)
+    root.set_light_off(1)
+    root.set_material_off(1)
+    root.set_depth_write(False)
+    root.set_two_sided(True)
+    root.set_billboard_point_eye(camera, 0.0, False)
+    root.set_scale(size)
+    root.set_color_scale(LColor(tint[0], tint[1], tint[2], 1.0))
+    root.set_bin("transparent", 46)
     return root
