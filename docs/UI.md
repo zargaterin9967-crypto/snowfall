@@ -125,8 +125,15 @@ bin-номерам (`fixed`), а не «по порядку создания»:
   бликом и шумом; не требует внешнего PNG.
 - **Снежинка-логотип** — та же процедурная текстура используется как маркер
   выбора, логотип интро и иконка победы.
-- **Kenney UI Pack 2.0** — только реальные кнопочные текстуры и иконки; они
-  лежат в `content/ui/kenney/` вместе с CC0-лицензией.
+- **Стеклянные кнопки** — `theme.button_texture()` / `button_textures()`:
+  скруглённый прямоугольник со SDF-краями, морозный вертикальный градиент,
+  светящийся кант, верхний глянец и фаска; три состояния — `normal`,
+  `hover` (выбранная кнопка и наведение мыши) и `pressed`. Текстуры
+  кешируются, `DirectButton` получает их кортежем в порядке
+  `normal / pressed / hover / disabled`.
+- **Kenney UI Pack 2.0** — готовые CC0-иконки и текстуры лежат в
+  `content/ui/kenney/` вместе с лицензией (резерв для иконок; кнопки меню и
+  модалок теперь процедурные).
 - **PT Sans Regular/Bold** — основной шрифт интерфейса. Файлы и `OFL.txt`
   лежат в `content/fonts/`; путь конвертируется в формат `/c/...` для
   `FontPool` на Windows.
@@ -153,6 +160,8 @@ HUD (`snowfall/core/ui/hud.py`) — компактная стеклянная к
 `snowfall/core/ui/theme.py` генерирует:
 
 - `panel_texture()` — панель с рамкой, градиентом и шумом;
+- `button_texture()` / `button_textures()` — стеклянные кнопки меню и
+  модальных окон (normal / hover / pressed) в единой палитре с панелью;
 - `hud_panel_texture()` — матовая «капсула» HUD с тонкой рамкой и бликом;
 - `hud_pill_texture()` — скруглённое деление прогресса минут;
 - `clock_icon_texture()` — золотые карманные часики для HUD;
@@ -227,10 +236,10 @@ HUD (`snowfall/core/ui/hud.py`) — компактная стеклянная к
 
 | Что | Откуда | Лицензия | Где |
 |---|---|---|---|
-| Модели избы, ёлки, героя, саней и декора | Kenney Holiday Kit / Blocky Characters | CC0 1.0 | `content/models/` |
-| Кнопки и иконки | Kenney UI Pack 2.0 | CC0 1.0 | `content/ui/kenney/` |
+| Модели избы, ёлки, героя, саней и декора | Kenney Holiday Kit / Platformer Kit / Blocky Characters | CC0 1.0 | `content/models/` |
+| Иконки и резервные UI-текстуры | Kenney UI Pack 2.0 | CC0 1.0 | `content/ui/kenney/` |
 | PT Sans Regular/Bold | ParaType / Google Fonts | SIL OFL 1.1 | `content/fonts/` |
-| Панель, HUD, иконка часов, снежинка-логотип, виньетка | процедурная генерация проекта | — | `snowfall/core/ui/theme.py` |
+| Панель, стеклянные кнопки, HUD, иконка часов, снежинка-логотип, виньетка | процедурная генерация проекта | — | `snowfall/core/ui/theme.py` |
 
 Лицензии лежат рядом с файлами; подробный пайплайн — в
 [ASSETS.md](ASSETS.md).
@@ -238,7 +247,7 @@ HUD (`snowfall/core/ui/hud.py`) — компактная стеклянная к
 ## 8. Проверка
 
 - `ruff check .` — без замечаний;
-- `pytest -q` — 59 тестов, включая headless-смоук меню и интро;
+- `pytest -q` — 62 теста, включая headless-смоук меню и интро;
 - `tools/screenshot.py menu --menu` и `--shot 1/2` — три плана диорамы;
 - `tools/screenshot.py intro --intro` / `intro-title --intro --intro-title` —
   обе фазы интро;

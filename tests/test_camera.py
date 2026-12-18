@@ -22,14 +22,33 @@ def test_back_view_camera_is_low_and_centered() -> None:
     # Вид со спины, но на уровне глаз: почти без верхнего ракурса.
     assert camera.config.pitch <= 8.0
     assert abs(eye.z - (target.z + camera.config.look_height)) < 0.35
-    # Широкий, но не рыбий глаз: 62° было тесновато для площади и крыш.
-    assert 68.0 <= camera.config.fov <= 78.0
+    # Широкий, но не рыбий глаз: после увеличения домов прежние 72° казались
+    # тесными, герой занимал слишком много высоты кадра.
+    assert 82.0 <= camera.config.fov <= 96.0
+    assert camera.config.distance >= 6.4
 
 
 def test_front_view_can_be_enabled_from_tuning() -> None:
     config = CameraConfig.from_mapping({"front_view": True})
     assert config.front_view is True
     assert CameraConfig().front_view is False
+
+
+def test_camera_pulls_in_before_a_wall() -> None:
+    wall_fraction = 0.42
+    camera = FollowCamera(
+        None,
+        CameraConfig(),
+        obstruction=lambda _anchor, _eye: wall_fraction,
+    )
+    target = Vec3(0.0, 0.0, 0.0)
+    free_eye = camera.desired_eye(target)
+    anchor = Vec3(target.x, target.y, target.z + camera.config.look_height)
+
+    camera.snap = lambda target: None  # type: ignore[method-assign]
+    clamped = camera._clear_eye(target, free_eye)
+    assert clamped.distance_to(anchor) < free_eye.distance_to(anchor)
+    assert clamped.distance_to(anchor) > 0.0
 
 
 def test_follow_converges_to_heading_and_uses_short_arc() -> None:

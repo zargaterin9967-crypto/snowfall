@@ -13,7 +13,7 @@
 | Движок | Panda3D 1.10.16 (Python-биндинги) |
 | Python | 3.13.x (поддерживается 3.11–3.14, под 3.15 колёс Panda3D нет) |
 | ОС | Windows 10/11 x64, OpenGL 3.3+, свежие драйверы GPU |
-| Состояние | релизный прототип: меню, интро, сюжетные заставки, деревня и 12 минутных часиков, 59 тестов, `ruff` чисто |
+| Состояние | релизный прототип: меню, интро, сюжетные заставки, деревня и 12 минутных часиков, 62 теста, `ruff` чисто |
 
 Репозиторий **приватный**: на новой машине нужен доступ к GitHub
 (логин + PAT/credential manager или `gh auth login`).
@@ -78,7 +78,7 @@ py -3.13 -m venv .venv
 ## 4. Проверка, что всё встало
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q            # 59 passed
+.\.venv\Scripts\python.exe -m pytest -q            # 62 passed
 .\.venv\Scripts\python.exe -m ruff check .         # All checks passed
 .\.venv\Scripts\python.exe tools\run_headless.py   # смоук без окна
 .\.venv\Scripts\python.exe tools\jump_check.py     # прыжок через путь меню → игра
@@ -115,10 +115,14 @@ py -3.13 -m venv .venv
 ```
 
 `build_models.py` конвертирует через `gltf2bam --textures copy --legacy-materials`
-и складывает 51 модель (18 персонажей + 33 пропса, включая модули избы для
-диорамы меню и деревни). Список пропсов — в начале скрипта. Минутные часики —
-не внешняя модель, а процедурная геометрия (`core/render/graybox.py`). Модели
-Kenney смотрят в **-Y**, поэтому персонажу в тюнинге задан `yaw: 180`.
+и складывает 51 модель (18 персонажей + 32 пропса + 1 дверь Platformer Kit):
+персонажи — в `content/models/characters/`, пропсы — в `content/models/props/`,
+дверь `door-rotate` — в отдельную `content/models/platformer/` со своей
+`Textures/colormap.png` (у паков разные атласы). Список моделей — в начале
+скрипта. Избы деревни и диорамы увеличены (площадь ×1.5, высота ×1.5) и
+используют эту дверь. Минутные часики — не внешняя модель, а процедурная
+геометрия (`core/render/graybox.py`). Модели Kenney смотрят в **-Y**, поэтому
+персонажу в тюнинге задан `yaw: 180`.
 
 ## 6. Управление
 
@@ -147,11 +151,11 @@ Kenney смотрят в **-Y**, поэтому персонажу в тюнин
 
 | Файл | Что внутри |
 |---|---|
-| `content/tuning/platformer.yaml` | движение (`run_speed`, `crouch_speed`), камера (`camera.fov: 72`, дистанция/зум), биндинги (включая `crouch: [shift, lshift, rshift]`), модель персонажа (`player.model/height/yaw/accessories`) |
+| `content/tuning/platformer.yaml` | движение (`run_speed`, `crouch_speed`), камера (`camera.fov: 88`, дистанция 7.0, зум до 9.2), биндинги (включая `crouch: [shift, lshift, rshift]`), модель персонажа (`player.model/height/yaw/accessories`) |
 | `content/levels/graybox.json` | боксы `pos/size/color/grid`, часики-минуты в поле `snowflakes` (`pos/value`, имя ключа сохранено для совместимости), декор `props` |
 | `content/story/story.json` | планы и реплики открывающей и финальной заставок |
 | `content/ui/branding.json` | название, подзаголовок, студия, версия, сайт и копирайт меню |
-| `snowfall/core/ui/theme.py` | цвета, процедурные панели/стеклянный HUD/иконка часов/снежинка-логотип/виньетка, `FadeOverlay`, bin-слои |
+| `snowfall/core/ui/theme.py` | цвета, процедурные панели, стеклянные кнопки (normal/hover/pressed), стеклянный HUD, иконка часов, снежинка-логотип, виньетка, `FadeOverlay`, bin-слои |
 | `snowfall/core/ui/hud.py` | стеклянная карточка HUD: часы, «МИНУТЫ N/12», 12 делений, подсказка |
 | `snowfall/core/ui/story.py` | субтитры катсцен (полосы, плашка, «пропустить») и диалоговая плашка NPC |
 | `snowfall/modes/platformer/menu.py` | интро, меню, модальные окна, переходы |
@@ -160,7 +164,8 @@ Kenney смотрят в **-Y**, поэтому персонажу в тюнин
 | `snowfall/modes/platformer/story.py` | загрузка и валидация `story.json` |
 | `snowfall/modes/platformer/cutscene.py` | катсцены: камера (`base.camera`), субтитры, пропуск, переход в меню |
 | `snowfall/core/render/materials.py` | палитра. **Правило:** в `PALETTE` цвета задаются как sRGB, `color()` переводит их в линейные — окно работает с `framebuffer-srgb true` |
-| `snowfall/core/app/bootstrap.py` | окно, PRC, свет, туман, фон, FOV 72° |
+| `snowfall/core/camera/fov.py` | FOV с фиксированной вертикалью на 16:9 и расширением горизонтали на широких экранах |
+| `snowfall/core/app/bootstrap.py` | окно, DPI-awareness, PRC, свет, туман, фон, F11 и пересчёт FOV 88° под aspect ratio |
 | `snowfall/core/render/snow.py` | процедурный снегопад: `GeomPoints` + point-спрайты с мягкой круглой текстурой |
 | `snowfall/core/render/sprites.py` | общие билборды и спрайты: `wrap_billboard_spin`, кешированная `soft_dot_texture` |
 | `snowfall/core/render/sky.py` | небо-сфера: градиент, круглые звёзды-квады, луна, бесшовная периодичная аврора; текстура кешируется |
@@ -234,8 +239,8 @@ modes/platformer  →  core  →  panda3d
   джингл победы; в headless аудио отключено (`audio-library-name null`);
 - **презентационный слой**: интро разработчика с пропуском, живая диорама за
   меню (изба, ёлка, герой, снег, три плана камеры), стеклянная панель,
-  кнопки Kenney UI, PT Sans, модальные окна и брендинг из JSON; подробности —
-  [UI.md](UI.md);
+  процедурные стеклянные кнопки (normal/hover/pressed), PT Sans, модальные
+  окна и брендинг из JSON; подробности — [UI.md](UI.md);
 - **предзагрузка ассетов**: процедурная текстура неба кешируется, модели
   грузятся через кеш шаблонов (`copy_to`), примитивы коробок/сфер — через
   кеш. Переходы меню ↔ игра ↔ катсцены идут без рывков (холодный вход в игру
@@ -244,13 +249,14 @@ modes/platformer  →  core  →  panda3d
   не дают интерфейсу конфликтовать с игрой;
 - исправлен ввод: меню больше не отбирает `Space`, добавлена регрессия
   `tests/test_jump_input.py`; победа проверяется `tools/win_check.py`;
-- 59 тестов, включая `tests/test_rig.py` (позы суставов, присед),
+- 62 теста, включая `tests/test_rig.py` (позы суставов, присед),
   `tests/test_movement.py` (скорость приседа), `tests/test_camera.py`
-  (кратчайшая дуга автодоворота, вид со спины, FOV 72°), `tests/test_sky.py`
-  (отсутствие шва текстуры неба и кеш), `tests/test_fullscreen.py`
-  (F11: полный экран ↔ окно, no-op в headless), `tests/test_branding.py`
-  (JSON и дефолты), `tests/test_story.py`, `tests/test_ui_overlays.py`
-  (оверлеи не наслаиваются) и `tests/test_win.py`.
+  (кратчайшая дуга автодоворота, вид со спины, FOV 88°/адаптация под aspect,
+  объезд стен), `tests/test_sky.py` (отсутствие шва текстуры неба и кеш),
+  `tests/test_fullscreen.py` (F11: полный экран ↔ окно, no-op в headless,
+  FOV и DPI-хелпер), `tests/test_branding.py` (JSON и дефолты),
+  `tests/test_story.py`, `tests/test_ui_overlays.py` (оверлеи не
+  наслаиваются) и `tests/test_win.py`.
 
 ## 10. Что дальше (backlog)
 

@@ -2,6 +2,8 @@
 
 Конвертация кэшируется: файл пересобирается только если GLB новее BAM.
 Текстуры копируются рядом с BAM, поэтому игра не зависит от assets/third_party.
+Выбранные модели Holiday Kit идут в props/, дверь Platformer Kit — в
+отдельную папку platformer/ со своей Textures/colormap.png.
 
 Запуск:
     .venv\\Scripts\\python.exe tools\\build_models.py
@@ -19,9 +21,11 @@ THIRD_PARTY = ROOT / "assets" / "third_party"
 
 CHARACTERS_PACK = THIRD_PARTY / "kenney_blocky_characters" / "Models" / "GLB format"
 HOLIDAY_PACK = THIRD_PARTY / "kenney_holiday_kit" / "Models" / "GLB format"
+PLATFORMER_PACK = THIRD_PARTY / "kenney_platformer_kit" / "Models" / "GLB format"
 
 TARGET_CHARACTERS = ROOT / "content" / "models" / "characters"
 TARGET_PROPS = ROOT / "content" / "models" / "props"
+TARGET_PLATFORMER = ROOT / "content" / "models" / "platformer"
 
 CHARACTERS = [f"character-{letter}" for letter in "abcdefghijklmnopqr"]
 
@@ -46,7 +50,6 @@ PROPS = [
     "cabin-corner",
     "cabin-roof-snow",
     "cabin-roof-snow-corner",
-    "cabin-door-rotate",
     "cabin-window-a",
     "cabin-window-large",
     "cabin-roof-chimney",
@@ -61,12 +64,11 @@ PROPS = [
     "snowman-hat",
 ]
 
-
-def _tool() -> Path:
-    candidate = ROOT / ".venv" / "Scripts" / "gltf2bam.exe"
-    if not candidate.exists():
-        raise SystemExit(f"не найден gltf2bam: {candidate} (установите panda3d-gltf)")
-    return candidate
+# Двери из Platformer Kit (CC0): живут в отдельной папке, потому что у пака
+# своя текстура Textures/colormap.png и её нельзя смешивать с Holiday Kit.
+PLATFORMER_PROPS = [
+    "door-rotate",
+]
 
 
 def convert(source: Path, target: Path) -> bool:
@@ -77,7 +79,9 @@ def convert(source: Path, target: Path) -> bool:
     target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
-            str(_tool()),
+            sys.executable,
+            "-m",
+            "gltf.cli",
             str(source),
             str(target),
             "--textures",
@@ -90,7 +94,11 @@ def convert(source: Path, target: Path) -> bool:
 
 
 def build() -> tuple[int, int]:
-    sources = [(CHARACTERS_PACK, CHARACTERS, TARGET_CHARACTERS), (HOLIDAY_PACK, PROPS, TARGET_PROPS)]
+    sources = [
+        (CHARACTERS_PACK, CHARACTERS, TARGET_CHARACTERS),
+        (HOLIDAY_PACK, PROPS, TARGET_PROPS),
+        (PLATFORMER_PACK, PLATFORMER_PROPS, TARGET_PLATFORMER),
+    ]
     converted = 0
     total = 0
     for pack, names, target_dir in sources:
@@ -110,7 +118,11 @@ def report() -> None:
 
     app = ShowBase()
     try:
-        entries = sorted(TARGET_CHARACTERS.glob("*.bam")) + sorted(TARGET_PROPS.glob("*.bam"))
+        entries = (
+            sorted(TARGET_CHARACTERS.glob("*.bam"))
+            + sorted(TARGET_PROPS.glob("*.bam"))
+            + sorted(TARGET_PLATFORMER.glob("*.bam"))
+        )
         for path in entries:
             node = app.loader.load_model(Filename.from_os_specific(str(path)))
             low, high = node.get_tight_bounds()

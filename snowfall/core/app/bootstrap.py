@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from panda3d.core import (
 from snowfall.core.app.mode import ModeRegistry
 from snowfall.core.app.services import Services
 from snowfall.core.app.states import StateMachine
+from snowfall.core.camera.fov import REFERENCE_ASPECT, apply_lens_fov
 from snowfall.core.debug.overlay import DebugOverlay
 from snowfall.core.events.bus import EventBus
 from snowfall.core.input.action_map import ActionMap
@@ -32,7 +34,13 @@ from snowfall.core.physics.world import PhysicsWorld
 from snowfall.core.settings.config import AppConfig
 from snowfall.core.tuning.store import TuningStore
 
-__all__ = ["SnowfallApp", "apply_prc", "fullscreen_properties", "load_font"]
+__all__ = [
+    "SnowfallApp",
+    "apply_prc",
+    "enable_dpi_awareness",
+    "fullscreen_properties",
+    "load_font",
+]
 
 _LOG = logging.getLogger(__name__)
 
@@ -87,6 +95,37 @@ def fullscreen_properties(
     return properties
 
 
+def enable_dpi_awareness() -> bool:
+    """Windows: отключить DPI-виртуализацию до создания окна.
+
+    Без этого при масштабе дисплея 125–200% Panda3D получает логический размер
+    экрана и думает, что полноэкранное окно 1280×720, тогда как реальный
+    backbuffer — 1920×1080. Сцена рисуется только в левом нижнем углу, а
+    остальное окно заливается фоном. ``PROCESS_PER_MONITOR_DPI_AWARE`` (2)
+    выравнивает координаты окна и пиксели кадрового буфера.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+    except ImportError:
+        return False
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return False
+    try:
+        # 0 (S_OK) — включили; E_ACCESSDENIED — уже включено раньше.
+        result = int(windll.shcore.SetProcessDpiAwareness(2)) & 0xFFFFFFFF
+        if result in (0, 0x80070005):
+            return True
+    except (AttributeError, OSError):
+        pass
+    try:
+        return bool(windll.user32.SetProcessDPIAware())
+    except (AttributeError, OSError):
+        return False
+
+
 def _panda_path(path: str | Path) -> str:
     """Panda3D на Windows ждёт Unix-путь вида /c/Users/... для FontPool."""
     posix = Path(path).as_posix()
@@ -119,13 +158,15 @@ def load_font(
 
 class SnowfallApp(ShowBase):
     def __init__(self, config: AppConfig, registry: ModeRegistry) -> None:
+        enable_dpi_awareness()
         apply_prc(config)
         super().__init__()
 
         self.app_config = config
         self._fullscreen = bool(config.window.fullscreen)
+        self._base_fov = 72.0
         self.set_background_color(0.05, 0.08, 0.14)
-        self.camLens.set_fov(72.0)
+        self.set_camera_fov(72.0)
         self.camLens.set_near_far(0.1, 500.0)
 
         self._setup_environment()
@@ -155,6 +196,26 @@ class SnowfallApp(ShowBase):
 
         self.accept("f1", self._toggle_overlay)
         self.accept("f11", self.toggle_fullscreen)
+        self.accept("aspectRatioChanged", self._apply_camera_fov)
+
+    def set_camera_fov(self, base_fov: float) -> None:
+        """Запомнить горизонтальный FOV для 16:9 и применить к текущему экрану.
+
+        Вертикальный FOV фиксируется по эталону 16:9, поэтому F11 на широком
+        мониторе расширяет обзор по горизонтали, а не приближает героя.
+        """
+        self._base_fov = float(base_fov)
+        SnowfallApp._apply_camera_fov(self)
+
+    def _apply_camera_fov(self) -> None:
+        lens = getattr(self, "camLens", None)
+        if lens is None:
+            return
+        getter = getattr(self, "getAspectRatio", None)
+        aspect = float(getter()) if callable(getter) else REFERENCE_ASPECT
+        if aspect <= 0.0:
+            aspect = REFERENCE_ASPECT
+        apply_lens_fov(lens, self._base_fov, aspect)
 
     def toggle_fullscreen(self) -> bool:
         """F11: переключает полный экран; в offscreen/headless-режиме — no-op."""
@@ -173,6 +234,7 @@ class SnowfallApp(ShowBase):
             display_size=display_size,
         )
         self.win.requestProperties(properties)
+        SnowfallApp._apply_camera_fov(self)
         return self._fullscreen
 
     # --- сборка -------------------------------------------------------------

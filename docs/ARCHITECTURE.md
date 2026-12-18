@@ -81,7 +81,8 @@
 | `core/app/bootstrap.py` | prc-настройки, создание ShowBase | всё | M0 |
 | `core/physics/world.py` | обёртка BulletWorld | panda3d.bullet | M0 |
 | `core/physics/character.py` | кинематический персонаж, ground-probe | world | M0 |
-| `core/camera/follow.py` | камера от третьего лица (вид со спины, обзор 72°): пружина, автодоворот в покое | math | M0 |
+| `core/camera/fov.py` | FOV с фиксированной вертикалью на 16:9 и расширением по горизонтали на широких экранах | math | M1 |
+| `core/camera/follow.py` | камера от третьего лица (вид со спины, обзор 88° на 16:9, дистанция 7 м): пружина, автодоворот в покое, объезд стен | math | M0 |
 | `core/render/materials.py` | плоские материалы, палитра sRGB → linear | panda3d | M0 |
 | `core/render/graybox.py` | серые боксы, аксессуары героя, blob-тень, процедурные часики-минута | materials | M0 |
 | `core/render/sprites.py` | общие билборды и point-спрайты: `wrap_billboard_spin`, `soft_dot_texture` | panda3d | M1 |
@@ -89,7 +90,7 @@
 | `core/render/rig.py` | процедурная анимация суставов блочной модели | panda3d | M1 |
 | `core/render/footsteps.py` | пул снежной пыли из-под ног | panda3d | M1 |
 | `core/audio/sfx.py` | короткие звуки, безопасный фолбэк без аудио | panda3d | M1 |
-| `core/ui/theme.py` | цвет, панели, стеклянный HUD, иконка часов, снежинка-логотип, виньетка, fade, bin-слои | panda3d.direct | M1 |
+| `core/ui/theme.py` | цвет, панели, стеклянные кнопки (normal/hover/pressed), стеклянный HUD, иконка часов, снежинка-логотип, виньетка, fade, bin-слои | panda3d.direct | M1 |
 | `core/ui/branding.py` | брендинг меню из JSON + безопасный дефолт | json | M1 |
 | `core/ui/story.py` | субтитры катсцен и диалоговая плашка NPC | panda3d.direct | M1 |
 | `core/ui/hud.py` | стеклянный HUD: часы, «МИНУТЫ N/12», деления, подсказка; скрытие в диалогах/катсценах/победе | panda3d.direct | M1 |
@@ -315,8 +316,12 @@ content/
 ├─ story/story.json          # планы и реплики заставок
 ├─ ui/branding.json          # название, студия, версия меню
 ├─ models/                   # конвертированные .bam + текстуры (в git)
+│  ├─ characters/           # 18 персонажей Blocky Characters
+│  ├─ props/                # 32 пропса Holiday Kit + их Textures/
+│  └─ platformer/           # 1 дверь Platformer Kit + своя Textures/colormap.png
 ├─ fonts/                    # PT Sans + OFL
-├─ ui/kenney/                # текстуры кнопок и иконок + CC0
+├─ ui/branding.json          # брендинг меню
+├─ ui/kenney/                # CC0-текстуры/иконки Kenney UI Pack (резерв)
 └─ audio/                    # короткие .ogg (в git)
 ```
 
@@ -374,7 +379,12 @@ idle/air-позы; количество шагов и амплитуда зав�
 - `core/debug/overlay.py`: FPS, позиция, скорость, grounded, число тел Bullet, время тика.
 - Отладочные клавиши: `F1` оверлей, `F2` рестарт уровня, `F3` телепорт на спавн.
 - `F11` — глобальное переключение полного экрана (`SnowfallApp.toggle_fullscreen`,
-  работает в любом состоянии; в offscreen/headless — no-op).
+  работает в любом состоянии; в offscreen/headless — no-op; возврат в
+  `1280×720`). `enable_dpi_awareness()` вызывается до `ShowBase`, чтобы на
+  Windows с масштабом 125–200% кадр занимал весь физический экран без серой
+  рамки. `SnowfallApp.set_camera_fov` / `core/camera/fov.py` пересчитывают
+  горизонтальный FOV под aspect ratio при старте, `F11` и смене состояния;
+  меню-диорама сохраняет свой FOV 72°.
 - В релизной сборке `debug` отключается флагом в конфиге.
 
 ---

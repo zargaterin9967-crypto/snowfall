@@ -10,6 +10,7 @@ from snowfall.core.app.services import Services
 from snowfall.core.app.states import AppState
 from snowfall.core.audio.sfx import Sfx
 from snowfall.core.camera.follow import CameraConfig, FollowCamera
+from snowfall.core.camera.fov import apply_base_fov
 from snowfall.core.events.bus import (
     Footstep,
     Jumped,
@@ -80,13 +81,15 @@ class PlayState(AppState):
         camera_config = CameraConfig.from_mapping(section.get("camera"))
         skin = PlayerSkin.from_mapping(section.get("player"))
         self._idle_time = 0.0
-        lens = getattr(self.base, "camLens", None)
-        if lens is not None:
-            lens.set_fov(camera_config.fov)
+        apply_base_fov(self.base, camera_config.fov)
 
         self.level = Level(self.services, load_level(self.level_path)).build()
         self.player = Player(self.services, self.level.spawn, move_config, skin)
-        self.camera = FollowCamera(self.base.camera, camera_config)
+        self.camera = FollowCamera(
+            self.base.camera,
+            camera_config,
+            obstruction=self.services.physics.ray_fraction,
+        )
         self.camera.snap(self.player.position)
         self._snap_player_to_camera()
         self.hud = Hud(

@@ -18,6 +18,7 @@ from panda3d.core import TextNode
 
 from snowfall.core.app.services import Services
 from snowfall.core.app.states import AppState
+from snowfall.core.camera.fov import apply_base_fov
 from snowfall.core.ui import theme
 from snowfall.core.ui.branding import load_branding
 from snowfall.modes.platformer.menu_scene import MenuBackdrop
@@ -51,11 +52,11 @@ class _MenuButton:
             text_align=TextNode.ACenter,
             text_scale=text_scale,
             text_pos=(0.0, -0.017),
-            text_fg=(*theme.FROST, 0.92),
-            text_shadow=(0.004, 0.012, 0.03, 0.9),
+            text_fg=(*theme.FROST, 0.96),
+            text_shadow=(0.005, 0.015, 0.035, 0.92),
             frameSize=(-width * 0.5, width * 0.5, -height * 0.5, height * 0.5),
             frameTexture=state.button_textures,
-            frameColor=(0.72, 0.88, 1.0, 0.88),
+            frameColor=(1.0, 1.0, 1.0, 1.0),
             relief=DGG.FLAT,
             borderWidth=(0.0, 0.0),
             pressEffect=0,
@@ -70,12 +71,14 @@ class _MenuButton:
 
     def set_selected(self, selected: bool) -> None:
         if selected:
-            self.button["frameColor"] = (1.0, 1.0, 1.0, 0.98)
-            self.button["text_fg"] = (*theme.FROST, 1.0)
+            self.button["frameTexture"] = self.state.button_textures_selected
+            self.button["frameColor"] = (1.0, 1.0, 1.0, 1.0)
+            self.button["text_fg"] = (1.0, 1.0, 1.0, 1.0)
         else:
-            self.button["frameColor"] = (0.46, 0.62, 0.76, 0.74)
-            self.button["text_fg"] = (*theme.muted(0.80), 0.9)
-        self.button.set_scale(1.035 if selected else 1.0)
+            self.button["frameTexture"] = self.state.button_textures
+            self.button["frameColor"] = (1.0, 1.0, 1.0, 0.94)
+            self.button["text_fg"] = (*theme.FROST, 0.90)
+        self.button.set_scale(1.028 if selected else 1.0)
 
     def hide(self) -> None:
         self.button.hide()
@@ -113,9 +116,7 @@ class DeveloperIntroState(AppState):
     def enter(self) -> None:
         self.services.actions.set_enabled(True)
         self.services.actions.clear()
-        lens = getattr(self.services.base, "camLens", None)
-        if lens is not None:
-            lens.set_fov(72.0)
+        apply_base_fov(self.services.base, 72.0)
         self._backdrop = MenuBackdrop(self.services)
         self._dim = theme.FadeOverlay(
             self.services.base,
@@ -353,7 +354,6 @@ class MainMenuState(AppState):
         self._selected = 0
         self._time = 0.0
         self._logo_texture: Any | None = None
-        self._button_textures: tuple[Any, ...] = ()
         self._selector: OnscreenImage | None = None
 
     # --- ресурсы ------------------------------------------------------------
@@ -366,22 +366,18 @@ class MainMenuState(AppState):
 
     @property
     def button_textures(self) -> tuple[Any, ...]:
-        if not self._button_textures:
-            ui = self.services.config.content_dir / "ui" / "kenney"
-            normal = theme.load_texture(self.services.loader, ui / "button-normal.png")
-            hover = theme.load_texture(self.services.loader, ui / "button-hover.png")
-            pressed = theme.load_texture(self.services.loader, ui / "button-pressed.png")
-            self._button_textures = (normal, pressed, hover, normal)
-        return self._button_textures
+        return theme.button_textures(False)
+
+    @property
+    def button_textures_selected(self) -> tuple[Any, ...]:
+        return theme.button_textures(True)
 
     # --- жизненный цикл -----------------------------------------------------
 
     def enter(self) -> None:
         self.services.actions.set_enabled(True)
         self.services.actions.clear()
-        lens = getattr(self.services.base, "camLens", None)
-        if lens is not None:
-            lens.set_fov(72.0)
+        apply_base_fov(self.services.base, 72.0)
         self._backdrop = MenuBackdrop(self.services)
         self._build_interface()
         self._fade = theme.FadeOverlay(self.services.base, alpha=1.0)
@@ -712,10 +708,10 @@ class MainMenuState(AppState):
             text_scale=0.045,
             text_pos=(0.0, -0.014),
             text_fg=(*theme.FROST, 1.0),
-            text_shadow=(0.004, 0.012, 0.03, 0.9),
-            frameSize=(-0.19, 0.19, -0.045, 0.045),
+            text_shadow=(0.005, 0.015, 0.035, 0.92),
+            frameSize=(-0.21, 0.21, -0.046, 0.046),
             frameTexture=self.button_textures,
-            frameColor=(0.72, 0.88, 1.0, 0.9),
+            frameColor=(1.0, 1.0, 1.0, 1.0),
             relief=DGG.FLAT,
             borderWidth=(0.0, 0.0),
             pressEffect=0,

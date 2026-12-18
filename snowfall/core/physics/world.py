@@ -61,6 +61,21 @@ class PhysicsWorld:
             return None
         return point.z + 0.05 - hit.get_hit_pos().z
 
+    def ray_fraction(self, start: Vec3, end: Vec3) -> float | None:
+        """Доля отрезка start→end до первой статической преграды (0..1).
+
+        Луч не видит актёров (маска ``WORLD_QUERY_MASK``), поэтому камера
+        ловит только стены, крыши и рельеф, но не самого героя.
+        """
+        hit = self.world.ray_test_closest(
+            LPoint3(start.x, start.y, start.z),
+            LPoint3(end.x, end.y, end.z),
+            WORLD_QUERY_MASK,
+        )
+        if not hit.has_hit():
+            return None
+        return float(hit.get_hit_fraction())
+
     @property
     def static_count(self) -> int:
         return len(self._statics)

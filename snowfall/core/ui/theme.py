@@ -41,6 +41,8 @@ __all__ = [
     "panel_texture",
     "hud_panel_texture",
     "hud_pill_texture",
+    "button_texture",
+    "button_textures",
     "snowflake_texture",
     "clock_icon_texture",
     "vignette_texture",
@@ -169,6 +171,128 @@ def panel_texture(
 
             image.set_xel_a(x, y, red, green, blue, 0.96 * coverage)
     return _finish(image, name)
+
+
+@lru_cache(maxsize=3)
+def button_texture(
+    variant: str = "normal",
+    width: int = 480,
+    height: int = 100,
+    *,
+    radius: int = 32,
+    name: str | None = None,
+) -> Texture:
+    """Стеклянная кнопка в стиле меню: морозный градиент, кант и блик.
+
+    Варианты ``normal``, ``hover`` и ``pressed`` отличаются яркостью стекла,
+    силой канта и верхним бликом. Текстура рассчитана через SDF скруглённого
+    прямоугольника, поэтому края остаются гладкими при любом размере кнопки.
+    """
+    palettes: dict[str, dict[str, Any]] = {
+        "normal": {
+            "top": (0.135, 0.255, 0.410),
+            "bottom": (0.045, 0.105, 0.200),
+            "edge": (0.58, 0.84, 1.00),
+            "edge_a": 0.58,
+            "sheen": (0.42, 0.68, 0.96),
+            "sheen_a": 0.12,
+            "alpha": 0.90,
+        },
+        "hover": {
+            "top": (0.400, 0.690, 0.940),
+            "bottom": (0.145, 0.405, 0.680),
+            "edge": (0.92, 0.985, 1.00),
+            "edge_a": 0.95,
+            "sheen": (0.88, 0.97, 1.00),
+            "sheen_a": 0.22,
+            "alpha": 0.98,
+        },
+        "pressed": {
+            "top": (0.110, 0.225, 0.380),
+            "bottom": (0.045, 0.110, 0.210),
+            "edge": (0.58, 0.82, 1.00),
+            "edge_a": 0.52,
+            "sheen": (0.35, 0.55, 0.78),
+            "sheen_a": 0.08,
+            "alpha": 0.94,
+        },
+    }
+    palette = palettes.get(variant, palettes["normal"])
+    image = PNMImage(width, height, 4)
+    top = _linear(palette["top"])
+    bottom = _linear(palette["bottom"])
+    edge = _linear(palette["edge"])
+    sheen = _linear(palette["sheen"])
+    edge_alpha = float(palette["edge_a"])
+    sheen_alpha = float(palette["sheen_a"])
+    base_alpha = float(palette["alpha"])
+
+    for y in range(height):
+        # y=0 — верх изображения; 1 — верх кнопки.
+        t = 1.0 - y / max(height - 1, 1)
+        base = (
+            bottom[0] + (top[0] - bottom[0]) * t,
+            bottom[1] + (top[1] - bottom[1]) * t,
+            bottom[2] + (top[2] - bottom[2]) * t,
+        )
+        # Верхний глянцевый блик, тающий к середине.
+        gloss = max(0.0, (t - 0.52) / 0.48) ** 1.8
+        highlight_band = max(0.0, 1.0 - abs(t - 0.88) / 0.10) ** 2 * 0.45
+        for x in range(width):
+            distance = _rounded_distance(
+                x + 0.5, y + 0.5, width, height, float(radius)
+            )
+            coverage = max(0.0, min(1.0, 0.5 - distance))
+            if coverage <= 0.0:
+                image.set_xel_a(x, y, 0.0, 0.0, 0.0, 0.0)
+                continue
+
+            # Мягкий внутренний кант по периметру скругления.
+            rim = max(0.0, 1.0 - abs(distance + 1.6) / 2.1)
+            rim_soft = max(0.0, 1.0 - max(-distance - 2.0, 0.0) / 8.0) ** 2
+            glow = min(1.0, rim * 0.95 + rim_soft * 0.22)
+
+            red = base[0]
+            green = base[1]
+            blue = base[2]
+            # Верхнее стеклянное сияние и лёгкий блик-полоска.
+            sheen_mix = sheen_alpha * (gloss * 0.72 + highlight_band)
+            red += sheen[0] * sheen_mix
+            green += sheen[1] * sheen_mix
+            blue += sheen[2] * sheen_mix
+            # Светящийся морозный кант.
+            red += edge[0] * glow * edge_alpha * 0.55
+            green += edge[1] * glow * edge_alpha * 0.55
+            blue += edge[2] * glow * edge_alpha * 0.55
+            # Нижняя фаска чуть темнее, чтобы кнопка «лежала» на панели.
+            lower = max(0.0, (0.22 - t) / 0.22)
+            red *= 1.0 - 0.16 * lower
+            green *= 1.0 - 0.16 * lower
+            blue *= 1.0 - 0.13 * lower
+
+            image.set_xel_a(
+                x,
+                y,
+                max(0.0, min(1.0, red)),
+                max(0.0, min(1.0, green)),
+                max(0.0, min(1.0, blue)),
+                base_alpha * coverage,
+            )
+    return _finish(image, name or f"button-{variant}")
+
+
+@lru_cache(maxsize=2)
+def button_textures(selected: bool = False) -> tuple[Texture, Texture, Texture, Texture]:
+    """Порядок DirectButton: normal, pressed, hover, disabled."""
+    ready = button_texture("hover" if selected else "normal")
+    pressed = button_texture("pressed")
+    hover = button_texture("hover")
+    return (
+        ready,
+        pressed,
+        hover,
+        button_texture("hover" if selected else "normal"),
+    )
 
 
 @lru_cache(maxsize=2)

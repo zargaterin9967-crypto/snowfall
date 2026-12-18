@@ -27,15 +27,17 @@ camera:
   # на уровне глаз — без верхнего изометрического обзора. Режим
   # front_view (герой лицом к камере) можно включить здесь же.
   front_view: false
-  distance: 6.4
+  distance: 7.0
   min_distance: 3.4
-  max_distance: 8.5
+  max_distance: 9.2
   height: 0.35
   pitch: 4.0
   stiffness: 9.0
   look_height: 0.88
   shoulder_offset: 0.0
-  fov: 72.0
+  # Горизонтальный FOV эталона 16:9. На других соотношениях сторон
+  # фиксируется вертикальный угол, чтобы герой не «вырастал» на F11.
+  fov: 88.0
   # Автодоворот в направлении движения, когда игрок уже стоит
   # (после align_delay секунд).
   follow_stiffness: 8.0

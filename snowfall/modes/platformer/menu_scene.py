@@ -101,8 +101,14 @@ class MenuBackdrop:
         scale: float = 1.0,
         shadow: bool = True,
         shadow_radius: float | None = None,
+        folder: str = "props",
     ) -> NodePath | None:
-        path = self.services.config.content_dir / "models" / "props" / f"{name}.bam"
+        path = (
+            self.services.config.content_dir
+            / "models"
+            / folder
+            / f"{name}.bam"
+        )
         try:
             node = load_model(self.services.loader, path, target_height=height)
         except ModelError:
@@ -235,9 +241,13 @@ class MenuBackdrop:
             glow.set_pos(x, 3.33, 1.30)
             glow.reparent_to(self.root)
             self._visuals.append(glow)
-        door = self._model("cabin-door-rotate", (4.6, 3.65, 0.0), shadow=False)
-        if door is not None:
-            door.set_scale(1.05, 1.0, 1.82)
+        self._model(
+            "door-rotate",
+            (4.6, 3.63, 0.0),
+            height=1.85,
+            folder="platformer",
+            shadow=False,
+        )
         self._model("cabin-wall-wreath", (4.6, 3.56, 2.38), height=0.52, shadow=False)
 
         # Труба и дымные «клубы» — простой, но живой силуэт.

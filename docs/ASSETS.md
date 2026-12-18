@@ -13,14 +13,14 @@
 | Пак | Автор | Файлы | Что внутри | Роль в игре |
 |---|---|---|---|---|
 | `kenney_holiday_kit` | Kenney | GLB/FBX/OBJ, 99 моделей | ёлки, подарки, снеговики, дома, сани, камины | декорации уровней, коллект, диорама меню |
-| `kenney_platformer_kit` | Kenney | GLB/FBX/OBJ, ~150 моделей | блоки, платформы, персонаж, враги, чекпоинты | геометрия уровней, враги |
+| `kenney_platformer_kit` | Kenney | GLB/FBX/OBJ, ~150 моделей | блоки, платформы, персонаж, враги, двери | геометрия уровней, двери изб (Holiday Kit их не содержит) |
 | `kenney_blocky_characters` | Kenney | GLB/FBX, 27 анимаций | блочный персонаж с анимациями | прототип Тика / NPC |
 
 ## 2D-спрайты
 
 | Пак | Автор | Что внутри | Роль |
 |---|---|---|---|
-| `kenney_ui_pack` | Kenney | панели, кнопки, рамки, иконки | HUD, меню |
+| `kenney_ui_pack` | Kenney | панели, кнопки, рамки, иконки | резерв: CC0-иконки/текстуры в `content/ui/kenney/`; кнопки меню теперь процедурные |
 | `kenney_particle_pack` | Kenney | снег, искры, дым, вспышки | снегопад, VFX коллекта |
 | `kenney_input_prompts` | Kenney | иконки клавиш и геймпада | подсказки управления |
 
@@ -38,8 +38,8 @@
 |---|---|---|---|
 | PT Sans Regular | ParaType, SIL OFL 1.1 | `content/fonts/PT_Sans-Web-Regular.ttf` | основной текст, HUD, тело меню |
 | PT Sans Bold | ParaType, SIL OFL 1.1 | `content/fonts/PT_Sans-Web-Bold.ttf` | заголовки, кнопки, титры |
-| UI Pack 2.0 | Kenney, CC0 1.0 | `content/ui/kenney/` | кнопки normal/hover/pressed, иконки |
-| Панель, стеклянный HUD, иконка часов, снежинка-логотип, виньетка, затемнения | проект, процедурная генерация | `snowfall/core/ui/theme.py` | меню, интро, HUD, пауза, победа |
+| UI Pack 2.0 | Kenney, CC0 1.0 | `content/ui/kenney/` | иконки и резервные 2D-текстуры (кнопки normal/hover/pressed теперь рисуются процедурно) |
+| Панель, стеклянные кнопки, стеклянный HUD, иконка часов, снежинка-логотип, виньетка, затемнения | проект, процедурная генерация | `snowfall/core/ui/theme.py` | меню, интро, HUD, пауза, победа |
 
 Лицензии лежат рядом с файлами: `content/fonts/OFL.txt` и
 `content/ui/kenney/LICENSE.txt`. Для запуска игры скачивать UI Pack или шрифты
@@ -48,15 +48,19 @@
 ## Как это попадает в игру
 
 1. **3D:** `tools/build_models.py` конвертирует выбранные GLB в BAM через
-   `gltf2bam --textures copy --legacy-materials` и складывает в `content/models/`
-   (`characters/`, `props/`, `Textures/`). Эти файлы лежат в git, поэтому игра
-   запускается без скачивания `assets/third_party/`.
+   `gltf2bam --textures copy --legacy-materials` и раскладывает по папкам
+   `content/models/`: `characters/` (18 моделей), `props/` (32 модели Holiday
+   Kit) и `platformer/` (1 дверь `door-rotate` со своей `Textures/colormap.png`,
+   потому что у Platformer Kit отдельный атлас). Эти файлы лежат в git, поэтому
+   игра запускается без скачивания `assets/third_party/`.
 2. В рантайме модель грузится через `core/render/models.py`: масштаб к целевой
    высоте или габариту, центр по X/Y, ступни на z=0; поворот задаётся в контенте
    (модели Kenney смотрят в -Y, персонажу нужен `yaw: 180`).
-3. **2D:** UI-текстуры Kenney копируются в `content/ui/kenney/` и грузятся
-   напрямую через `TexturePool`; панели, стеклянная карточка HUD, иконка часов,
-   снежинка-логотип, виньетка и затемнения генерируются `core/ui/theme.py`
+3. **2D:** кнопки меню и модальных окон генерируются процедурно в
+   `theme.button_texture()` / `button_textures()` (normal, hover, pressed);
+   готовые CC0-текстуры Kenney UI Pack лежат в `content/ui/kenney/` как
+   резерв и для иконок. Панели, стеклянная карточка HUD, иконка часов,
+   снежинка-логотип, виньетка и затемнения тоже генерируются `core/ui/theme.py`
    в `PNMImage`, поэтому внешних фонов нет.
 4. **Шрифты:** TTF копируются в `content/fonts/`; `bootstrap.load_font`
    конвертирует Windows-путь в `/c/...` для `FontPool` и безопасно откатывается
@@ -71,8 +75,8 @@
 | Ассет | Роль |
 |---|---|
 | `character-k` (Blocky Characters) | текущий скин героя; альтернативы — `character-a…r` |
-| `cabin-*`, `lights-*`, `floor-wood-snow` (Holiday Kit) | модульная изба, окна, крыша, гирлянды и пол в диораме меню |
-| `button-*.png`, `icon-*.png` (UI Pack 2.0) | кнопки меню и модальных окон; копии в `content/ui/kenney/` |
+| `cabin-*`, `lights-*`, `floor-wood-snow` (Holiday Kit), `door-rotate` (Platformer Kit) | модульная изба, окна, крыша, гирлянды, пол и дверь в диораме меню и деревне (избы увеличены в 1.5× по высоте и √1.5 по площади) |
+| Кнопки меню и модальных окон | процедурные стеклянные текстуры `theme.button_texture()` / `button_textures()` (normal/hover/pressed) |
 | `tree-snow-a/b/c`, `tree-decorated-snow` | ёлки уровня и цель |
 | `present-a/b-*`, `sled`, `reindeer`, `lantern`, `cabin-fence`, `rocks-*`, `snow-*` | декор «Снежного двора» |
 | `character-c`, `character-f` (Blocky Characters) | жители деревни — Марта, Гриша, Полина |
@@ -84,8 +88,9 @@
 
 Контактные листы персонажей: `docs/shots/characters.png` (спереди) и
 `characters-back.png` (сзади); генератор — `tools/character_sheet.py`.
-Габариты всех 51 конвертированной модели после нормализации —
-`docs/model-report.txt` (генерирует `tools/build_models.py`).
+Габариты всех 51 конвертированной модели после нормализации (18 персонажей +
+32 пропса + 1 дверь Platformer Kit) — `docs/model-report.txt` (генерирует
+`tools/build_models.py`).
 Контактный лист вращения минутных часиков — `docs/shots/clock-anim.png`
 (`tools/clock_sheet.py`).
 

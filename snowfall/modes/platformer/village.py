@@ -39,11 +39,21 @@ from snowfall.core.render.rig import BlockyRig
 
 __all__ = ["Village", "Npc"]
 
-_HOUSE_WIDTH = 5.0
-_HOUSE_DEPTH = 4.0
-_HOUSE_HEIGHT = 3.0
-_ROOF_HEIGHT = 0.25
+# Дома выросли: площадь ×1.5 (каждая сторона ×√1.5), высота ×1.5.
+_HOUSE_AREA_SCALE = 1.5
+_HOUSE_HEIGHT_SCALE = 1.5
+_HOUSE_SPAN_SCALE = math.sqrt(_HOUSE_AREA_SCALE)
+_HOUSE_WIDTH = 5.0 * _HOUSE_SPAN_SCALE
+_HOUSE_DEPTH = 4.0 * _HOUSE_SPAN_SCALE
+_HOUSE_HEIGHT = 3.0 * _HOUSE_HEIGHT_SCALE
+_ROOF_HEIGHT = 0.25 * _HOUSE_HEIGHT_SCALE
+_ROOF_OVERHANG = 0.6 * _HOUSE_SPAN_SCALE
 _ROOF_TOP = _HOUSE_HEIGHT + _ROOF_HEIGHT
+_WALL_OFFSET = 0.06
+_WALL_DEPTH = 0.30
+_DOOR_MODEL = "door-rotate"
+_DOOR_FOLDER = "platformer"
+_DOOR_HEIGHT = 2.35
 _NPC_HEIGHT = 1.65
 
 
@@ -141,7 +151,7 @@ _HOUSES: tuple[_HouseLayout, ...] = (
         npc_model="character-f",
         npc_name="Полина",
         npc_role="почтальон",
-        npc_pos=(-5.8, 3.4),
+        npc_pos=(-5.8, 2.6),
         npc_heading=-135.0,
         lines=(
             "Последнее письмо Деду Морозу готово, но отправить его можно только "
@@ -204,8 +214,14 @@ class Village:
         pos: tuple[float, float, float] = (0.0, 0.0, 0.0),
         yaw: float = 0.0,
         shadow: bool = False,
+        folder: str = "props",
     ) -> NodePath | None:
-        path = self.services.config.content_dir / "models" / "props" / f"{name}.bam"
+        path = (
+            self.services.config.content_dir
+            / "models"
+            / folder
+            / f"{name}.bam"
+        )
         try:
             node = load_model(self.services.loader, path, target_height=height)
         except ModelError:
@@ -299,6 +315,12 @@ class Village:
         house.set_h(layout.yaw)
         house.reparent_to(self.root)
 
+        span = _HOUSE_SPAN_SCALE
+        tall = _HOUSE_HEIGHT_SCALE
+        half_depth = _HOUSE_DEPTH * 0.5
+        wall_y = -half_depth - _WALL_OFFSET
+        facade_y = wall_y - _WALL_DEPTH * 0.5
+
         # Корпус и снежная крыша: коллайдеры повторяют видимую геометрию.
         self.services.physics.add_static_box(
             Vec3(layout.x, layout.y, _HOUSE_HEIGHT * 0.5),
@@ -307,7 +329,11 @@ class Village:
         )
         self.services.physics.add_static_box(
             Vec3(layout.x, layout.y, _HOUSE_HEIGHT + _ROOF_HEIGHT * 0.5),
-            Vec3(_HOUSE_DEPTH + 0.6, _HOUSE_WIDTH + 0.6, _ROOF_HEIGHT),
+            Vec3(
+                _HOUSE_DEPTH + _ROOF_OVERHANG,
+                _HOUSE_WIDTH + _ROOF_OVERHANG,
+                _ROOF_HEIGHT,
+            ),
             f"roof-{layout.key}",
         )
 
@@ -320,84 +346,94 @@ class Village:
         )
         self._box(
             house,
-            (_HOUSE_WIDTH + 0.6, _HOUSE_DEPTH + 0.6, _ROOF_HEIGHT),
+            (_HOUSE_WIDTH + _ROOF_OVERHANG, _HOUSE_DEPTH + _ROOF_OVERHANG, _ROOF_HEIGHT),
             (0.0, 0.0, _HOUSE_HEIGHT + _ROOF_HEIGHT * 0.5),
             "snow",
             f"{layout.key}-roof",
         )
         self._box(
             house,
-            (_HOUSE_WIDTH + 0.12, _HOUSE_DEPTH + 0.12, 0.16),
-            (0.0, 0.0, _HOUSE_HEIGHT - 0.02),
+            (
+                _HOUSE_WIDTH + 0.12 * span,
+                _HOUSE_DEPTH + 0.12 * span,
+                0.16 * tall,
+            ),
+            (0.0, 0.0, _HOUSE_HEIGHT - 0.02 * tall),
             "coal",
             f"{layout.key}-fascia",
         )
 
-        # Бревенчатый фасад: 5×3 модульных сегментов Kenney.
+        # Бревенчатый фасад: 5×3 модульных сегментов Kenney, растянутых
+        # вместе с домом (площадь ×1.5, высота ×1.5).
         for row in range(3):
             for column in range(5):
-                self._load(
+                panel = self._load(
                     house,
                     "cabin-wall",
-                    pos=(column - 2.0, -2.06, float(row)),
+                    pos=((column - 2.0) * span, wall_y, row * tall),
                 )
+                if panel is not None:
+                    panel.set_scale(span, 1.0, tall)
 
-        # Крыльцо, дверь и венок.
+        # Крыльцо, нормальная дверь из Platformer Kit и венок над входом.
         self._box(
             house,
-            (2.1, 0.72, 0.12),
-            (0.0, -2.38, 0.06),
+            (2.1 * span, 0.72 * span, 0.12 * tall),
+            (0.0, wall_y - 0.32 * span, 0.06 * tall),
             "snow",
             f"{layout.key}-porch",
         )
         self._load(
             house,
-            "cabin-door-rotate",
-            height=1.85,
-            pos=(0.0, -2.23, 0.0),
+            _DOOR_MODEL,
+            height=_DOOR_HEIGHT,
+            pos=(0.0, facade_y - 0.02, 0.12),
+            folder=_DOOR_FOLDER,
         )
         self._load(
             house,
             "cabin-wall-wreath",
-            height=0.54,
-            pos=(0.0, -2.38, 2.06),
+            height=0.72,
+            pos=(0.0, facade_y - 0.18, 3.08),
         )
 
         # Тёплые окна с рамами и ореолами.
-        for index, x in enumerate((-1.55, 1.55)):
+        for index, x in enumerate((-1.55 * span, 1.55 * span)):
             self._box(
                 house,
-                (0.86, 0.06, 0.76),
-                (x, -2.25, 1.57),
+                (0.86 * span, 0.06, 0.76 * tall),
+                (x, facade_y - 0.04, 1.57 * tall),
                 "coal",
                 f"{layout.key}-window-frame-{index}",
             )
             self._box(
                 house,
-                (0.68, 0.07, 0.58),
-                (x, -2.29, 1.57),
+                (0.68 * span, 0.07, 0.58 * tall),
+                (x, facade_y - 0.08, 1.57 * tall),
                 "gold",
                 f"{layout.key}-window-{index}",
                 emissive=1.25,
             )
             self._box(
                 house,
-                (0.055, 0.05, 0.60),
-                (x, -2.34, 1.57),
+                (0.055 * span, 0.05, 0.60 * tall),
+                (x, facade_y - 0.13, 1.57 * tall),
                 "wood",
                 f"{layout.key}-window-bar-v-{index}",
             )
             self._box(
                 house,
-                (0.70, 0.05, 0.055),
-                (x, -2.34, 1.57),
+                (0.70 * span, 0.05, 0.055 * tall),
+                (x, facade_y - 0.13, 1.57 * tall),
                 "wood",
                 f"{layout.key}-window-bar-h-{index}",
             )
-            wx, wy = _world((layout.x, layout.y), layout.yaw, x, -2.42)
+            wx, wy = _world(
+                (layout.x, layout.y), layout.yaw, x, facade_y - 0.21
+            )
             self._add_glow(
-                (wx, wy, 1.62),
-                size=1.10,
+                (wx, wy, 1.62 * tall),
+                size=1.35,
                 tint=(1.0, 0.58, 0.20),
                 name=f"{layout.key}-window-glow-{index}",
                 phase=0.6 + index * 1.7,
@@ -406,25 +442,25 @@ class Village:
             )
 
         # Труба, снежная шапка и дым.
-        chimney_x, chimney_y = 1.65, 0.9
+        chimney_x, chimney_y = 1.65 * span, 0.9 * span
         self._box(
             house,
-            (0.54, 0.54, 1.34),
-            (chimney_x, chimney_y, 3.82),
+            (0.54 * span, 0.54 * span, 1.34 * tall),
+            (chimney_x, chimney_y, 3.82 * tall),
             "wood",
             f"{layout.key}-chimney",
         )
         self._box(
             house,
-            (0.72, 0.72, 0.14),
-            (chimney_x, chimney_y, 4.56),
+            (0.72 * span, 0.72 * span, 0.14 * tall),
+            (chimney_x, chimney_y, 4.56 * tall),
             "snow",
             f"{layout.key}-chimney-cap",
         )
         for index in range(4):
             puff = make_box(
                 self.services.loader,
-                Vec3(0.26, 0.22, 0.20),
+                Vec3(0.26 * span, 0.22 * span, 0.20 * tall),
                 "snow",
                 f"{layout.key}-smoke-{index}",
             )
@@ -437,7 +473,7 @@ class Village:
             self._smoke.append(
                 _Smoke(
                     node=puff,
-                    base=(chimney_x, chimney_y, 4.72),
+                    base=(chimney_x, chimney_y, 4.72 * tall),
                     phase=index / 4.0,
                     speed=0.23 + 0.015 * (index % 2),
                     drift=0.55 if layout.key != "workshop" else -0.45,
@@ -445,17 +481,21 @@ class Village:
             )
 
         # Тёплый свет у входа.
-        lx, ly = _world((layout.x, layout.y), layout.yaw, 0.0, -3.0)
+        lx, ly = _world(
+            (layout.x, layout.y), layout.yaw, 0.0, facade_y - 0.8
+        )
         self._add_light(
-            (lx, ly, 1.7),
+            (lx, ly, 1.7 * tall),
             tint=(1.0, 0.52, 0.20),
             name=f"{layout.key}-warm-light",
-            max_distance=8.0,
+            max_distance=10.0,
         )
 
         # Вывеска-билборд, чтобы дом читался с любой точки площади.
-        sx, sy = _world((layout.x, layout.y), layout.yaw, 0.0, -2.52)
-        self._make_sign(layout.sign, (sx, sy, 2.62), layout.key)
+        sx, sy = _world(
+            (layout.x, layout.y), layout.yaw, 0.0, facade_y - 0.31
+        )
+        self._make_sign(layout.sign, (sx, sy, 2.62 * tall), layout.key)
 
     def _make_sign(
         self,
@@ -474,7 +514,7 @@ class Village:
         sign = self.root.attach_new_node(node)
         sign.set_light_off(1)
         sign.set_billboard_point_eye(self.services.base.cam, 0.0, False)
-        sign.set_scale(0.23)
+        sign.set_scale(0.26)
         sign.set_pos(*pos)
         sign.set_bin("transparent", 45)
         sign.set_depth_write(False)
@@ -733,9 +773,9 @@ class Village:
             progress = (time * smoke.speed + smoke.phase) % 1.0
             x, y, z = smoke.base
             smoke.node.set_pos(
-                x + progress * 0.48 * smoke.drift,
-                y - progress * 0.12 * smoke.drift,
-                z + progress * 1.85,
+                x + progress * 0.48 * _HOUSE_SPAN_SCALE * smoke.drift,
+                y - progress * 0.12 * _HOUSE_SPAN_SCALE * smoke.drift,
+                z + progress * 1.85 * _HOUSE_HEIGHT_SCALE,
             )
             scale = 0.55 + 0.95 * progress
             smoke.node.set_scale(scale)

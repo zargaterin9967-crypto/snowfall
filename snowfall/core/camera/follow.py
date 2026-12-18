@@ -13,7 +13,7 @@ Panda3D: yaw = 0 — камера смотрит в +Y, герой развёр�
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,12 +23,14 @@ from snowfall.core.math.vec3 import Vec3
 
 __all__ = ["CameraConfig", "FollowCamera"]
 
+_CAMERA_WALL_MARGIN = 0.30
+
 
 @dataclass(frozen=True, slots=True)
 class CameraConfig:
-    distance: float = 6.4
+    distance: float = 7.0
     min_distance: float = 3.4
-    max_distance: float = 8.5
+    max_distance: float = 9.2
     height: float = 0.35
     pitch: float = 4.0
     stiffness: float = 9.0
@@ -36,7 +38,7 @@ class CameraConfig:
     floor_margin: float = 0.35
     zoom_step: float = 0.7
     shoulder_offset: float = 0.0
-    fov: float = 72.0
+    fov: float = 88.0
     follow_stiffness: float = 8.0
     align_delay: float = 0.35
     front_view: bool = False
@@ -67,9 +69,16 @@ class CameraConfig:
 
 
 class FollowCamera:
-    def __init__(self, camera: Any, config: CameraConfig | None = None) -> None:
+    def __init__(
+        self,
+        camera: Any,
+        config: CameraConfig | None = None,
+        *,
+        obstruction: Callable[[Vec3, Vec3], float | None] | None = None,
+    ) -> None:
         self.camera = camera
         self.config = config or CameraConfig()
+        self._obstruction = obstruction
         self.yaw = 0.0
         self.pitch = self.config.pitch
         self.distance = self.config.distance
@@ -121,12 +130,34 @@ class FollowCamera:
             )
         )
 
+    def _clear_eye(self, target: Vec3, eye: Vec3) -> Vec3:
+        """Не пускать камеру внутрь домов и рельефа.
+
+        Луч идёт от точки взгляда у героя к желаемому глазу. Если на пути
+        стена, камера останавливается чуть перед ней; иначе при увеличенных
+        домах и большом FOV кадр заполняется изнанкой стены (артефакт).
+        """
+        if self._obstruction is None:
+            return eye
+        anchor = Vec3(
+            target.x, target.y, target.z + self.config.look_height
+        )
+        span = anchor.distance_to(eye)
+        if span <= 1e-4:
+            return eye
+        fraction = self._obstruction(anchor, eye)
+        if fraction is None:
+            return eye
+        safe = max(0.05, min(1.0, fraction - _CAMERA_WALL_MARGIN / span))
+        return anchor.lerp(eye, safe)
+
     def snap(self, target: Vec3) -> None:
-        self._eye = self.desired_eye(target)
+        eye = self._clear_eye(target, self.desired_eye(target))
+        self._eye = eye
         self._apply(target)
 
     def update(self, target: Vec3, dt: float) -> None:
-        desired = self.desired_eye(target)
+        desired = self._clear_eye(target, self.desired_eye(target))
         if self._eye is None:
             self._eye = desired
         else:
@@ -136,10 +167,9 @@ class FollowCamera:
 
     def _apply(self, target: Vec3) -> None:
         assert self._eye is not None
-        eye = self._eye
+        eye = self._clear_eye(target, self._eye)
         if eye.z < self.config.floor_margin:
             eye = Vec3(eye.x, eye.y, self.config.floor_margin)
-            self._eye = eye
         self.camera.set_pos(eye.x, eye.y, eye.z)
         # Сдвигаем точку взгляда чуть вбок вместе с плечом, чтобы герой
         # оставался левее центра кадра, а не перекрывал направление бега.

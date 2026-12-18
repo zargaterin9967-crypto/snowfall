@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from snowfall.core.app.bootstrap import SnowfallApp, fullscreen_properties
+import pytest
+from panda3d.core import PerspectiveLens
+
+from snowfall.core.app.bootstrap import (
+    SnowfallApp,
+    enable_dpi_awareness,
+    fullscreen_properties,
+)
+from snowfall.core.camera.fov import REFERENCE_ASPECT, horizontal_fov, vertical_fov
 from snowfall.core.settings.config import AppConfig, WindowConfig
 
 
@@ -72,3 +80,35 @@ def test_toggle_fullscreen_is_noop_in_headless() -> None:
 
     assert SnowfallApp.toggle_fullscreen(app) is False
     assert app.win.requests == []
+
+
+def test_enable_dpi_awareness_is_noop_outside_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    import snowfall.core.app.bootstrap as bootstrap
+
+    monkeypatch.setattr(bootstrap.sys, "platform", "linux")
+    assert enable_dpi_awareness() is False
+
+
+def test_fov_keeps_vertical_angle_on_ultrawide() -> None:
+    reference_vfov = vertical_fov(72.0)
+    assert reference_vfov == pytest.approx(44.4577, abs=1e-3)
+    # На 21:9 горизонтальный обзор шире, а вертикальный — тот же.
+    wide_hfov = horizontal_fov(reference_vfov, 21.0 / 9.0)
+    assert wide_hfov > 80.0
+    assert vertical_fov(wide_hfov, 21.0 / 9.0) == pytest.approx(reference_vfov)
+
+    lens = PerspectiveLens()
+    app = SimpleNamespace(
+        camLens=lens,
+        _base_fov=72.0,
+        getAspectRatio=lambda: 21.0 / 9.0,
+    )
+    SnowfallApp.set_camera_fov(app, 72.0)
+    assert lens.getHfov() == pytest.approx(wide_hfov)
+    assert lens.getVfov() == pytest.approx(reference_vfov)
+
+    # После смены соотношения сторон (F11) вертикаль не должна «прыгать».
+    app.getAspectRatio = lambda: REFERENCE_ASPECT
+    SnowfallApp._apply_camera_fov(app)
+    assert lens.getHfov() == pytest.approx(72.0)
+    assert lens.getVfov() == pytest.approx(reference_vfov)
