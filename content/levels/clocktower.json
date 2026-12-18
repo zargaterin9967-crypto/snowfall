@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "id": "clocktower",
+  "name": "Бой курантов",
+  "objective": "Подняться к часам и вернуть последние минуты",
+  "spawn": [0, -15.5, 1.05],
+  "boxes": [
+    { "pos": [0, 0, -0.5], "size": [34, 40, 1], "color": "snow", "grid": true },
+    { "pos": [-4.5, -5.5, 0.03], "size": [5.5, 6.5, 0.12], "color": "ice" },
+
+    { "pos": [0, 3.5, 0.30], "size": [8, 3, 0.60], "color": "wood" },
+    { "pos": [0, 3.5, 0.65], "size": [8.3, 3.3, 0.10], "color": "snow" },
+    { "pos": [0, 6.5, 0.70], "size": [6.5, 3, 1.40], "color": "wood" },
+    { "pos": [0, 6.5, 1.45], "size": [6.8, 3.3, 0.10], "color": "snow" },
+    { "pos": [0, 9.5, 1.10], "size": [5.5, 3, 2.20], "color": "wood" },
+    { "pos": [0, 9.5, 2.25], "size": [5.8, 3.3, 0.10], "color": "snow" },
+    { "pos": [0, 14.0, 1.35], "size": [10, 6, 2.70], "color": "wood" },
+    { "pos": [0, 14.0, 2.75], "size": [10.4, 6.4, 0.10], "color": "snow" },
+    { "pos": [0, 15.5, 6.80], "size": [4, 4, 8], "color": "wood" },
+    { "pos": [0, 15.5, 10.90], "size": [4.8, 4.8, 0.30], "color": "snow" },
+
+    { "pos": [3.6, 15.3, 3.20], "size": [2.4, 2.6, 0.8], "color": "wood" },
+    { "pos": [3.6, 15.3, 3.68], "size": [2.7, 2.9, 0.16], "color": "snow" },
+    { "pos": [3.6, 12.4, 3.90], "size": [2.4, 2.2, 2.2], "color": "wood" },
+    { "pos": [3.6, 12.4, 5.08], "size": [2.7, 2.5, 0.16], "color": "snow" },
+    { "pos": [5.8, -5.0, 0.50], "size": [1.4, 1.4, 1.0], "color": "wood" },
+    { "pos": [5.8, -3.2, 1.35], "size": [1.4, 1.4, 2.7], "color": "wood" }
+  ],
+  "snowflakes": [
+    { "pos": [0, 9.5, 3.4] },
+    { "pos": [3.6, 15.3, 4.81] },
+    { "pos": [3.6, 12.4, 6.21] }
+  ],
+  "tasks": [
+    { "id": "minutes", "kind": "collect", "label": "Собрать минуты у башни", "amount": 3 },
+    { "id": "grisha", "kind": "talk", "label": "Поговорить с Гришей", "npc": "workshop", "required": false },
+    { "id": "tower_foot", "kind": "reach", "label": "Дойти до подножия башни", "pos": [0, 12.4, 3.9] }
+  ],
+  "props": [
+    { "model": "tree-snow-a", "pos": [-14.0, -18.0, 0], "height": 3.0, "yaw": 10 },
+    { "model": "tree-snow-b", "pos": [-14.0, -10.0, 0], "height": 2.7, "yaw": 25 },
+    { "model": "tree-snow-c", "pos": [-14.0, -2.0, 0], "height": 3.2, "yaw": 0 },
+    { "model": "tree-snow-a", "pos": [-14.0, 6.0, 0], "height": 2.8, "yaw": 40 },
+    { "model": "tree-snow-b", "pos": [-13.5, 13.0, 0], "height": 3.1, "yaw": 15 },
+    { "model": "tree-snow-a", "pos": [14.0, -18.0, 0], "height": 2.9, "yaw": 0 },
+    { "model": "tree-snow-c", "pos": [14.0, -10.0, 0], "height": 3.3, "yaw": 30 },
+    { "model": "tree-snow-b", "pos": [14.0, -1.0, 0], "height": 2.6, "yaw": 15 },
+    { "model": "tree-snow-a", "pos": [14.0, 7.0, 0], "height": 3.0, "yaw": 0 },
+    { "model": "tree-snow-c", "pos": [13.5, 13.5, 0], "height": 2.8, "yaw": 50 },
+    { "model": "tree-snow-b", "pos": [-8.0, 19.0, 0], "height": 3.2, "yaw": 20 },
+    { "model": "tree-snow-a", "pos": [8.0, 19.0, 0], "height": 3.0, "yaw": 10 },
+
+    { "model": "tree-decorated-snow", "pos": [4.5, -16.5, 0], "height": 3.2, "yaw": 0 },
+    { "model": "present-a-cube", "pos": [3.0, -17.0, 0], "yaw": 20 },
+    { "model": "present-b-cube", "pos": [5.7, -16.9, 0], "yaw": -15 },
+    { "model": "present-a-round", "pos": [3.8, -18.1, 0], "yaw": 60 },
+
+    { "model": "lantern", "pos": [-2.0, -12.0, 0], "height": 1.25 },
+    { "model": "lantern", "pos": [2.0, -9.0, 0], "height": 1.25 },
+    { "model": "lantern", "pos": [4.0, 1.0, 0], "height": 1.25 },
+    { "model": "lantern", "pos": [-4.0, 10.0, 0], "height": 1.25 },
+    { "model": "lantern", "pos": [4.0, 9.5, 0], "height": 1.25 },
+    { "model": "lantern", "pos": [-3.8, 12.2, 2.8], "height": 1.25 },
+    { "model": "lantern", "pos": [-3.8, 16.2, 2.8], "height": 1.25 },
+    { "model": "snow-pile", "pos": [-10.5, -16.0, 0], "scale": 1.3, "yaw": 20 },
+    { "model": "snow-pile", "pos": [10.5, -14.0, 0], "scale": 1.2, "yaw": -30 },
+    { "model": "rocks-large", "pos": [-15.0, -15.0, 0], "scale": 1.1 },
+    { "model": "rocks-small", "pos": [15.0, -6.0, 0], "scale": 1.0 },
+    { "model": "tree-decorated-snow", "pos": [-2.8, 3.5, 0.7], "height": 2.4, "yaw": 0 },
+    { "model": "lantern", "pos": [3.2, 3.5, 0.7], "height": 1.15 }
+  ]
+}

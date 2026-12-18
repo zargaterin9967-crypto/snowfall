@@ -28,6 +28,7 @@ __all__ = [
     "BoxSpec",
     "SnowflakeSpec",
     "PropSpec",
+    "TaskSpec",
     "LevelSpec",
     "load_level",
     "Level",
@@ -72,6 +73,20 @@ class PropSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class TaskSpec:
+    """Задача уровня: собрать минуты, поговорить с жителем или дойти до места."""
+
+    id: str
+    kind: str  # "collect" | "talk" | "reach"
+    label: str
+    amount: int = 1
+    npc: str = ""
+    pos: Vec3 | None = None
+    radius: float = 1.8
+    required: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class LevelSpec:
     name: str
     spawn: Vec3
@@ -79,6 +94,13 @@ class LevelSpec:
     snowflakes: tuple[SnowflakeSpec, ...] = ()
     props: tuple[PropSpec, ...] = ()
     version: int = SUPPORTED_VERSION
+    id: str = ""
+    objective: str = ""
+    tasks: tuple[TaskSpec, ...] = ()
+
+    @property
+    def total_minutes(self) -> int:
+        return sum(snowflake.value for snowflake in self.snowflakes)
 
 
 # --- загрузка ---------------------------------------------------------------
@@ -132,15 +154,102 @@ def load_level(path: Path) -> LevelSpec:
         where = f"{path}: snowflakes[{index}]"
         if not isinstance(raw_flake, dict):
             raise LevelError(f"{where}: ожидался объект")
+        value = int(raw_flake.get("value", 1))
+        if value <= 0:
+            raise LevelError(f"{where}.value: должно быть > 0")
         snowflakes.append(
             SnowflakeSpec(
                 pos=_vec3(raw_flake.get("pos"), f"{where}.pos"),
-                value=int(raw_flake.get("value", 1)),
+                value=value,
             )
         )
 
     if not boxes:
         raise LevelError(f"{path}: уровень без геометрии")
+
+    level_id = str(data.get("id", "")).strip()
+    if level_id and any(ch.isspace() for ch in level_id):
+        raise LevelError(f"{path}: id уровня не должен содержать пробелы")
+    objective = str(data.get("objective", "")).strip()
+    total_minutes = sum(flake.value for flake in snowflakes)
+
+    raw_tasks = data.get("tasks", [])
+    if not isinstance(raw_tasks, list):
+        raise LevelError(f"{path}: tasks должно быть списком")
+    tasks: list[TaskSpec] = []
+    seen_task_ids: set[str] = set()
+    for index, raw_task in enumerate(raw_tasks):
+        where = f"{path}: tasks[{index}]"
+        if not isinstance(raw_task, dict):
+            raise LevelError(f"{where}: ожидался объект")
+        task_id = str(raw_task.get("id", "")).strip()
+        if not task_id:
+            raise LevelError(f"{where}.id: пустой идентификатор задачи")
+        if task_id in seen_task_ids:
+            raise LevelError(f"{where}.id: задача {task_id!r} уже есть")
+        seen_task_ids.add(task_id)
+        kind = str(raw_task.get("kind", "")).strip()
+        if kind not in ("collect", "talk", "reach"):
+            raise LevelError(
+                f"{where}.kind: неизвестный тип {kind!r}; "
+                "доступны collect, talk, reach"
+            )
+        label = str(raw_task.get("label", "")).strip()
+        if not label:
+            raise LevelError(f"{where}.label: пустая подпись задачи")
+        required = bool(raw_task.get("required", True))
+        if kind == "collect":
+            try:
+                amount = int(raw_task.get("amount", 0))
+            except (TypeError, ValueError) as exc:
+                raise LevelError(f"{where}.amount: {exc}") from None
+            if amount <= 0:
+                raise LevelError(f"{where}.amount: должно быть > 0")
+            if amount > total_minutes:
+                raise LevelError(
+                    f"{where}.amount: {amount} больше всех минут уровня "
+                    f"({total_minutes})"
+                )
+            tasks.append(
+                TaskSpec(
+                    id=task_id,
+                    kind=kind,
+                    label=label,
+                    amount=amount,
+                    required=required,
+                )
+            )
+        elif kind == "talk":
+            npc = str(raw_task.get("npc", "")).strip()
+            if not npc:
+                raise LevelError(f"{where}.npc: не указан житель")
+            tasks.append(
+                TaskSpec(
+                    id=task_id,
+                    kind=kind,
+                    label=label,
+                    npc=npc,
+                    required=required,
+                )
+            )
+        else:
+            if "pos" not in raw_task:
+                raise LevelError(f"{where}.pos: не указана точка задачи reach")
+            radius = float(raw_task.get("radius", 1.8))
+            if radius <= 0.0:
+                raise LevelError(f"{where}.radius: должно быть > 0")
+            tasks.append(
+                TaskSpec(
+                    id=task_id,
+                    kind=kind,
+                    label=label,
+                    pos=_vec3(raw_task.get("pos"), f"{where}.pos"),
+                    radius=radius,
+                    required=required,
+                )
+            )
+    if tasks and not any(task.required for task in tasks):
+        raise LevelError(f"{path}: нужна хотя бы одна обязательная задача")
 
     props: list[PropSpec] = []
     for index, raw_prop in enumerate(data.get("props", [])):
@@ -167,6 +276,9 @@ def load_level(path: Path) -> LevelSpec:
         snowflakes=tuple(snowflakes),
         props=tuple(props),
         version=version,
+        id=level_id,
+        objective=objective,
+        tasks=tuple(tasks),
     )
 
 
@@ -184,10 +296,24 @@ class _ClockPickup:
 
 
 class Level:
-    def __init__(self, services: Services, spec: LevelSpec) -> None:
+    def __init__(
+        self,
+        services: Services,
+        spec: LevelSpec,
+        *,
+        story_minutes: int = 0,
+    ) -> None:
         self.services = services
         self.spec = spec
+        # Сколько минут уже возвращено на башню в предыдущих уровнях.
+        self._story_minutes = max(0, int(story_minutes))
+        # Сумма value собранных часиков-минут (в кампании на уровне 3 минуты).
         self.collected = 0
+        self._talked: set[str] = set()
+        self._reached: set[str] = set()
+        self._task_done: dict[str, bool] = {
+            task.id: False for task in self.spec.tasks
+        }
         self._visuals: list[NodePath] = []
         self._lights: list[NodePath] = []
         self._clocks: list[_ClockPickup] = []
@@ -200,13 +326,68 @@ class Level:
 
     @property
     def total(self) -> int:
-        return len(self._clocks)
+        """Сколько минут (а не штук часиков) на уровне."""
+        return self.spec.total_minutes
 
     @property
     def clock_text(self) -> str:
-        """Сюжетные часы: 23:48 + число возвращённых минут."""
-        total = 23 * 60 + 48 + self.collected
+        """Сюжетные часы: 23:48 + минуты прошлых уровней и текущего."""
+        total = 23 * 60 + 48 + self._story_minutes + self.collected
         return f"{(total // 60) % 24:02d}:{total % 60:02d}"
+
+    @property
+    def complete(self) -> bool:
+        if not self.spec.tasks:
+            return self.total > 0 and self.collected >= self.total
+        return all(
+            self._task_done.get(task.id, False)
+            for task in self.spec.tasks
+            if task.required
+        )
+
+    def task_rows(self) -> tuple[tuple[str, bool, bool], ...]:
+        """(подпись, выполнено, обязательна) для карточки задач HUD."""
+        if not self.spec.tasks:
+            return (
+                (
+                    f"Собрать все минуты ({self.collected}/{self.total})",
+                    self.total > 0 and self.collected >= self.total,
+                    True,
+                ),
+            )
+        return tuple(
+            (
+                task.label,
+                self._task_done.get(task.id, False),
+                task.required,
+            )
+            for task in self.spec.tasks
+        )
+
+    def mark_talked(self, npc_key: str) -> None:
+        if not npc_key:
+            return
+        self._talked.add(npc_key)
+        for task in self.spec.tasks:
+            if task.kind == "talk" and task.npc == npc_key:
+                self._task_done[task.id] = True
+
+    def _refresh_tasks(self, player_position: Vec3) -> None:
+        for task in self.spec.tasks:
+            if task.kind == "collect":
+                done = self.collected >= task.amount
+            elif task.kind == "talk":
+                done = task.npc in self._talked
+            else:
+                done = task.id in self._reached
+                if (
+                    not done
+                    and task.pos is not None
+                    and player_position.distance_to(task.pos) <= task.radius
+                ):
+                    self._reached.add(task.id)
+                    done = True
+            self._task_done[task.id] = done
 
     def nearest_npc(self, player_pos: Vec3) -> Npc | None:
         if self.village is None:
@@ -244,6 +425,7 @@ class Level:
                     phase=index * 0.8,
                 )
             )
+        self._refresh_tasks(self.spec.spawn)
         return self
 
     def _make_clock(self, index: int) -> tuple[NodePath, NodePath]:
@@ -325,8 +507,9 @@ class Level:
             if clock.pos.distance_to(player_position) <= PICKUP_RADIUS:
                 clock.taken = True
                 clock.node.hide()
-                self.collected += 1
+                self.collected += clock.value
                 picked.append(clock)
+        self._refresh_tasks(player_position)
         return picked
 
     def frame_update(self, dt: float) -> None:

@@ -24,6 +24,7 @@ from snowfall.core.render.snow import Snowfall
 from snowfall.core.ui import theme
 from snowfall.core.ui.hud import Hud
 from snowfall.core.ui.story import StoryOverlay
+from snowfall.modes.platformer.campaign import Campaign, load_campaign
 from snowfall.modes.platformer.cutscene import StoryCutsceneState
 from snowfall.modes.platformer.level import Level, load_level
 from snowfall.modes.platformer.menu import MainMenuState
@@ -49,11 +50,24 @@ class PlayState(AppState):
         level_path: Path | None = None,
         *,
         story_intro: bool = False,
+        campaign_index: int = 0,
     ) -> None:
         super().__init__(services)
-        self.level_path = level_path or (
-            services.config.content_dir / "levels" / "graybox.json"
-        )
+        self._level_path_override = level_path
+        self.campaign: Campaign | None = None
+        self.level_index = max(0, int(campaign_index))
+        if level_path is None:
+            self.campaign = load_campaign(
+                services.config.content_dir / "levels" / "campaign.json"
+            )
+            self.level_index = min(
+                self.level_index, max(0, len(self.campaign.levels) - 1)
+            )
+            self.level_path = self.campaign.levels[self.level_index].path
+        else:
+            self.level_path = level_path
+        # Минуты, уже возвращённые в прошлых уровнях (с них начинаются часы).
+        self._banked_minutes = max(0, int(services.campaign_minutes))
         self.level: Level | None = None
         self.player: Player | None = None
         self.camera: FollowCamera | None = None
@@ -75,6 +89,20 @@ class PlayState(AppState):
 
     # --- жизненный цикл -----------------------------------------------------
 
+    @property
+    def total_levels(self) -> int:
+        return len(self.campaign.levels) if self.campaign is not None else 1
+
+    @property
+    def is_final_level(self) -> bool:
+        return self.level_index >= self.total_levels - 1
+
+    @property
+    def campaign_total_minutes(self) -> int:
+        if self.campaign is not None:
+            return self.campaign.total_minutes
+        return self.level.spec.total_minutes if self.level is not None else 0
+
     def enter(self) -> None:
         section = self.services.tuning.section("platformer")
         move_config = MoveConfig.from_mapping(section)
@@ -83,7 +111,16 @@ class PlayState(AppState):
         self._idle_time = 0.0
         apply_base_fov(self.base, camera_config.fov)
 
-        self.level = Level(self.services, load_level(self.level_path)).build()
+        if self.campaign is not None:
+            spec = self.campaign.levels[self.level_index].spec
+        else:
+            spec = load_level(self.level_path)
+        self.services.campaign_total = self.campaign_total_minutes
+        self.level = Level(
+            self.services,
+            spec,
+            story_minutes=self._banked_minutes,
+        ).build()
         self.player = Player(self.services, self.level.spawn, move_config, skin)
         self.camera = FollowCamera(
             self.base.camera,
@@ -138,7 +175,7 @@ class PlayState(AppState):
         self.services.actions.set_enabled(not self._won)
         self.base.accept("escape", self._pause)
         if self._won:
-            self.base.accept("enter", self._ending)
+            self.base.accept("enter", self._advance)
             self._set_win_visible(True)
         if self.hud is not None:
             # На экране победы HUD скрыт: после паузы не показываем его поверх
@@ -212,12 +249,16 @@ class PlayState(AppState):
             if self.sfx is not None:
                 self.sfx.play("collect", volume=0.42, rate=1.25, jitter=0.05)
 
-        if interact_pressed and self.player.grounded:
+        if interact_pressed and self.player.grounded and self._dialogue_npc is None:
             npc = self.level.nearest_npc(self.player.position)
             if npc is not None:
                 self._start_dialogue(npc)
 
-        if not self._won and self.level.total > 0 and self.level.collected >= self.level.total:
+        if (
+            self._dialogue_npc is None
+            and not self._won
+            and self.level.complete
+        ):
             self._win()
 
         if self.player.position.z < _FALL_LIMIT_Z:
@@ -270,10 +311,21 @@ class PlayState(AppState):
             # В диалоге и на экране победы HUD уступает место плашке.
             hud_visible = self._dialogue_npc is None and not self._won
             self.hud.set_visible(hud_visible)
+            campaign_total = self.campaign_total_minutes
+            self.hud.set_objectives(
+                title=self.level.spec.name,
+                level_label=(
+                    f"УРОВЕНЬ {self.level_index + 1} / {self.total_levels}"
+                ),
+                objective=self.level.spec.objective,
+                tasks=self.level.task_rows(),
+            )
             self.hud.update(
                 dt,
-                snowflakes=self.level.collected,
-                total=self.level.total,
+                snowflakes=min(
+                    campaign_total, self._banked_minutes + self.level.collected
+                ),
+                total=campaign_total,
                 fps=self.services.fps,
                 hint=hint,
                 elapsed=self.elapsed,
@@ -290,7 +342,21 @@ class PlayState(AppState):
         self._nearby_npc = None
         minutes = int(self.elapsed) // 60
         seconds = int(self.elapsed) % 60
+        spec = self.level.spec if self.level is not None else None
         total = self.level.total if self.level is not None else 0
+        campaign_total = self.campaign_total_minutes
+        is_final = self.is_final_level
+        title = "ПОЛНОЧЬ" if is_final else "УРОВЕНЬ ПРОЙДЕН"
+        level_name = spec.name if spec is not None else ""
+        tasks = self.level.task_rows() if self.level is not None else ()
+        done_tasks = sum(1 for _label, done, _required in tasks if done)
+        if is_final:
+            next_line = "Башня бьёт полночь — Новый год наступает!"
+        elif self.campaign is not None:
+            next_name = self.campaign.levels[self.level_index + 1].spec.name
+            next_line = f"Далее: «{next_name}»"
+        else:
+            next_line = ""
         if self.hud is not None:
             self.hud.set_visible(False)
         if self.story is not None:
@@ -308,29 +374,29 @@ class PlayState(AppState):
             aspect,
             theme.panel_texture(),
             pos=(0.0, 0.02),
-            scale=(0.62, 0.42),
+            scale=(0.66, 0.47),
             name="win-panel",
             bin_number=theme.UI_OVERLAY - 19,
         )
         logo = theme.make_image(
             aspect,
             theme.snowflake_texture(),
-            pos=(0.0, 0.33),
-            scale=(0.055, 0.055),
+            pos=(0.0, 0.355),
+            scale=(0.052, 0.052),
             color=(0.78, 0.95, 1.0, 0.9),
             name="win-logo",
             bin_number=theme.UI_OVERLAY - 18,
         )
-        self._win_texts = [
+        texts: list[Any] = [
             dim,
             panel,
             logo,
             theme.make_text(
                 aspect,
                 self.services.font_bold,
-                "ПОЛНОЧЬ",
-                pos=(0.0, 0.20),
-                scale=0.105,
+                title,
+                pos=(0.0, 0.225),
+                scale=0.100 if is_final else 0.082,
                 color=(*theme.FROST, 1.0),
                 shadow=(0.006, 0.016, 0.035, 0.95),
                 name="win-title",
@@ -339,27 +405,68 @@ class PlayState(AppState):
             theme.make_text(
                 aspect,
                 self.services.font,
-                f"Все {total} минут возвращены за {minutes:02d}:{seconds:02d}",
-                pos=(0.0, 0.025),
-                scale=0.052,
+                (
+                    f"Все {campaign_total} минут возвращены "
+                    f"за {minutes:02d}:{seconds:02d}"
+                    if is_final
+                    else f"{level_name} · {total} минут · {minutes:02d}:{seconds:02d}"
+                ),
+                pos=(0.0, 0.050),
+                scale=0.047,
                 color=(*theme.FROST, 0.92),
                 shadow=(0.004, 0.012, 0.03, 0.9),
                 name="win-stats",
                 bin_number=theme.UI_OVERLAY - 17,
             ),
+        ]
+        if tasks:
+            texts.append(
+                theme.make_text(
+                    aspect,
+                    self.services.font,
+                    f"Задачи выполнены: {done_tasks} / {len(tasks)}",
+                    pos=(0.0, -0.035),
+                    scale=0.045,
+                    color=(*theme.GOLD, 0.96),
+                    shadow=(0.004, 0.012, 0.03, 0.9),
+                    name="win-tasks",
+                    bin_number=theme.UI_OVERLAY - 17,
+                )
+            )
+        if next_line:
+            texts.append(
+                theme.make_text(
+                    aspect,
+                    self.services.font,
+                    next_line,
+                    pos=(0.0, -0.115 if tasks else -0.045),
+                    scale=0.043,
+                    color=(*theme.FROST, 0.90),
+                    shadow=(0.004, 0.012, 0.03, 0.9),
+                    name="win-next",
+                    bin_number=theme.UI_OVERLAY - 17,
+                )
+            )
+        hint = (
+            "Enter — финал     Esc — пауза"
+            if is_final
+            else "Enter — дальше     Esc — пауза"
+        )
+        texts.append(
             theme.make_text(
                 aspect,
                 self.services.font,
-                "Enter — финал     Esc — пауза",
-                pos=(0.0, -0.18),
-                scale=0.040,
+                hint,
+                pos=(0.0, -0.315),
+                scale=0.039,
                 color=(*theme.muted(0.70), 0.92),
                 shadow=(0.004, 0.012, 0.03, 0.9),
                 name="win-hint",
                 bin_number=theme.UI_OVERLAY - 17,
-            ),
-        ]
-        self.base.accept("enter", self._ending)
+            )
+        )
+        self._win_texts = texts
+        self.base.accept("enter", self._advance)
         self.services.actions.set_enabled(False)
         if self.sfx is not None:
             self.sfx.play("win", volume=0.5)
@@ -379,6 +486,8 @@ class PlayState(AppState):
         self._dialogue_npc = npc
         self._dialogue_line = 0
         self._nearby_npc = None
+        if self.level is not None:
+            self.level.mark_talked(npc.key)
         if self.hud is not None:
             self.hud.set_visible(False)
         self.story.set_prompt(None)
@@ -407,8 +516,30 @@ class PlayState(AppState):
         if self.hud is not None and not self._won:
             self.hud.set_visible(True)
 
+    def _advance(self) -> None:
+        """Enter на экране победы: следующий уровень или финальная заставка."""
+        if not self._won or self.services.machine.current is not self:
+            return
+        if self.level is None:
+            return
+        if self.is_final_level:
+            self.services.campaign_minutes = self.campaign_total_minutes
+            self.services.campaign_complete = True
+            self._ending()
+            return
+        self.services.campaign_minutes = (
+            self._banked_minutes + self.level.collected
+        )
+        self.services.machine.replace(
+            PlayState(
+                self.services,
+                self._level_path_override,
+                campaign_index=self.level_index + 1,
+            )
+        )
+
     def _ending(self) -> None:
-        if not self._won:
+        if not self._won or self.services.machine.current is not self:
             return
         self.services.machine.push(
             StoryCutsceneState(self.services, play=self, kind="ending")
@@ -487,7 +618,12 @@ class PlayState(AppState):
         self.services.machine.push(PauseState(self.services))
 
     def _restart(self) -> None:
-        self.services.machine.replace(PlayState(self.services, self.level_path))
+        if self.campaign is not None:
+            self.services.machine.replace(
+                PlayState(self.services, campaign_index=self.level_index)
+            )
+        else:
+            self.services.machine.replace(PlayState(self.services, self.level_path))
 
     def _teleport_to_spawn(self) -> None:
         self._respawn()

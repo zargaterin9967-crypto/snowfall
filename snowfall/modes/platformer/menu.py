@@ -14,7 +14,7 @@ from direct.gui import DirectGuiGlobals as DGG
 from direct.gui.DirectButton import DirectButton
 from direct.gui.OnscreenImage import OnscreenImage
 from direct.gui.OnscreenText import OnscreenText
-from panda3d.core import TextNode
+from panda3d.core import TextNode, TransparencyAttrib
 
 from snowfall.core.app.services import Services
 from snowfall.core.app.states import AppState
@@ -28,6 +28,19 @@ __all__ = ["DeveloperIntroState", "MainMenuState"]
 _BUTTON_WIDTH = 0.62
 _BUTTON_HEIGHT = 0.128
 _BUTTON_STEP = 0.155
+
+
+def _style_glass_button(button: DirectButton) -> None:
+    """Включить альфа-смешивание для скруглённой процедурной текстуры.
+
+    PGFrame рисует текстуру кнопки без прозрачности, если на узле нет
+    ``TransparencyAttrib.MAlpha``: прозрачные углы стекла превращаются в
+    чёрные квадраты. Свойство ставится и на сам виджет, и на состояния,
+    потому что DirectGUI держит их дочерними NodePath.
+    """
+    button.set_transparency(TransparencyAttrib.MAlpha)
+    for state_node in getattr(button, "stateNodePath", ()):
+        state_node.set_transparency(TransparencyAttrib.MAlpha)
 
 
 class _MenuButton:
@@ -65,6 +78,7 @@ class _MenuButton:
         )
         self.button.set_name(f"menu-button-{index}")
         self.button.set_bin("fixed", theme.UI_BIN + 2)
+        _style_glass_button(self.button)
         # DirectGUI добавляет свои аргументы к extraArgs; замыкание фиксирует
         # индекс кнопки и не зависит от порядка event-параметров.
         self.button.bind(DGG.ENTER, lambda _event, i=index: state._on_hover(i))
@@ -638,6 +652,9 @@ class MainMenuState(AppState):
             not self.services.config.window.headless
             and not self.services.story_intro_seen
         )
+        # «ИГРАТЬ» из меню всегда начинает сюжет заново.
+        self.services.campaign_minutes = 0
+        self.services.campaign_complete = False
         self.services.machine.replace(
             PlayState(self.services, story_intro=show_story)
         )
@@ -719,6 +736,7 @@ class MainMenuState(AppState):
             command=self._close_modal,
         )
         close.set_bin("fixed", theme.UI_OVERLAY - 17)
+        _style_glass_button(close)
         self._modal_nodes.append(close)
 
     def _show_controls(self) -> None:

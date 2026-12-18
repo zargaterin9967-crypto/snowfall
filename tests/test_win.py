@@ -1,4 +1,4 @@
-"""Регрессия: сбор всех часиков-минут включает экран победы."""
+"""Регрессия: сбор всех часиков-минут и победа на каждом уровне кампании."""
 
 from __future__ import annotations
 
@@ -26,3 +26,4 @@ def test_win_screen_after_all_flakes() -> None:
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert "OK: level completed" in output, output
+    assert "OK: campaign completed 12/12" in output, output

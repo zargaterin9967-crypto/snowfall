@@ -41,6 +41,21 @@ def main() -> int:
 
     current = app.services.machine.current
     play = current if current.name == "play" else None
+    if play is not None and "--level" in sys.argv:
+        from snowfall.modes.platformer.campaign import load_campaign
+        from snowfall.modes.platformer.states import PlayState
+
+        level_index = int(sys.argv[sys.argv.index("--level") + 1])
+        campaign = load_campaign(
+            app.services.config.content_dir / "levels" / "campaign.json"
+        )
+        app.services.campaign_minutes = sum(
+            entry.spec.total_minutes for entry in campaign.levels[:level_index]
+        )
+        play = PlayState(app.services, campaign_index=level_index)
+        app.services.machine.replace(play)
+        for _ in range(18):
+            app.taskMgr.step()
     if "--menu" in sys.argv or "--controls" in sys.argv or "--about" in sys.argv:
         menu = current
         if "--controls" in sys.argv:
@@ -123,8 +138,14 @@ def main() -> int:
         for _ in range(4):
             app.taskMgr.step()
     elif "--win" in sys.argv and play is not None:
-        # Экран победы для документации: добираем счётчик и показываем плашку.
+        # Экран победы для документации: добираем счётчик, задачи и показываем плашку.
+        for task in play.level.spec.tasks:
+            if task.kind == "talk":
+                play.level.mark_talked(task.npc)
+            elif task.kind == "reach":
+                play.level._reached.add(task.id)
         play.level.collected = play.level.total
+        play.level._refresh_tasks(play.level.spawn)
         play.elapsed = 83.0
         play._win()
         for _ in range(12):

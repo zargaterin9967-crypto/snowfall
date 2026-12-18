@@ -93,7 +93,7 @@
 | `core/ui/theme.py` | цвет, панели, стеклянные кнопки (normal/hover/pressed), стеклянный HUD, иконка часов, снежинка-логотип, виньетка, fade, bin-слои | panda3d.direct | M1 |
 | `core/ui/branding.py` | брендинг меню из JSON + безопасный дефолт | json | M1 |
 | `core/ui/story.py` | субтитры катсцен и диалоговая плашка NPC | panda3d.direct | M1 |
-| `core/ui/hud.py` | стеклянный HUD: часы, «МИНУТЫ N/12», деления, подсказка; скрытие в диалогах/катсценах/победе | panda3d.direct | M1 |
+| `core/ui/hud.py` | стеклянный HUD: часы, «МИНУТЫ N/12», деления, подсказка + карточка целей и задач уровня; скрытие в диалогах/катсценах/победе | panda3d.direct | M1 |
 | `core/render/snow.py` | процедурный снегопад (GeomPoints + point-спрайты) | panda3d | M1 |
 | `core/render/sky.py` | небо-сфера: градиент, круглые звёзды-квады, луна, бесшовная аврора; кеш текстуры | panda3d | M1 |
 | `core/debug/overlay.py` | оверлей с метриками | panda3d | M0 |
@@ -101,11 +101,12 @@
 | `core/tuning/store.py` | YAML-тюнинг + hot reload | — | M0 |
 | `modes/platformer/movement.py` | **чистая** математика движения | math | M0 |
 | `modes/platformer/player.py` | адаптер: движение → физика → визуал + риг | core | M1 |
-| `modes/platformer/level.py` | загрузка/сборка/разрушение уровня | core | M0 |
+| `modes/platformer/level.py` | загрузка/сборка/разрушение уровня, цели и задачи (`collect`/`talk`/`reach`) | core | M0 |
+| `modes/platformer/campaign.py` | манифест кампании `campaign.json`, проверка id/путей и загрузка уровней | level | M1 |
 | `modes/platformer/village.py` | избы, жители, диалоги, часовая башня, гирлянды | core | M1 |
 | `modes/platformer/story.py` | загрузка/валидация `story.json` | json | M1 |
 | `modes/platformer/cutscene.py` | катсцены: планы камеры, субтитры, пропуск | core | M1 |
-| `modes/platformer/states.py` | игра, пауза, победа, диалоги, возврат в меню | core, player, level | M0 |
+| `modes/platformer/states.py` | игра, пауза, победа, переходы между уровнями кампании, диалоги, возврат в меню | core, player, level, campaign | M0 |
 | `modes/platformer/menu.py` | интро, меню, справка, переходы | core/ui | M1 |
 | `modes/platformer/menu_scene.py` | диорама меню, свет, снег, камера-облёт | core/render | M1 |
 | `modes/mode.py` | контракт `GameMode` + реестр | — | M0 |
@@ -206,7 +207,10 @@ Panda3D task (каждый кадр)
 2D-слой живёт в `core/ui/theme.py` (процедурные текстуры, `FadeOverlay`,
 явные bin-номера) и `core/ui/branding.py` (JSON с названием, студией, версией).
 `modes` знает про эти модули, `core` — нет. Полное обоснование и эскиз
-композиции: [UI.md](UI.md).
+композиции: [UI.md](UI.md). Скруглённые процедурные текстуры кнопок требуют
+`TransparencyAttrib.MAlpha` на самом `DirectButton` и на каждом его
+`stateNodePath` (хелпер `_style_glass_button` в `menu.py`): без него PGFrame
+рисует прозрачные углы чёрными.
 
 Паттерны, которые здесь работают: **State** (интро/меню/пауза),
 **Facade/Composite** (`MenuBackdrop` и `MainMenuState`), **Factory**
@@ -312,7 +316,12 @@ class SnowflakeCollected:
 ```
 content/
 ├─ tuning/platformer.yaml    # числа геймплея, hot reload в dev
-├─ levels/graybox.json       # расстановка объектов (boxes, snowflakes — часики-минуты, props)
+├─ levels/campaign.json      # кампания: порядок уровней {id, file}
+├─ levels/yard.json          # 4 уровня сюжета: boxes, snowflakes (часики-минуты), tasks, objective, props
+├─ levels/bakery_roofs.json
+├─ levels/post_route.json
+├─ levels/clocktower.json
+├─ levels/graybox.json       # отдельный полигон для тестов загрузчика
 ├─ story/story.json          # планы и реплики заставок
 ├─ ui/branding.json          # название, студия, версия меню
 ├─ models/                   # конвертированные .bam + текстуры (в git)

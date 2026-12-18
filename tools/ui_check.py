@@ -106,6 +106,17 @@ def main() -> int:
         print("FAIL: панель паузы осталась после возврата")
         return 1
 
+    # Финал: переходим на последний уровень кампании и запускаем концовку.
+    from snowfall.modes.platformer.states import PlayState
+
+    final_index = play.total_levels - 1
+    app.services.campaign_minutes = play.campaign_total_minutes - play.level.total
+    final_play = PlayState(app.services, campaign_index=final_index)
+    app.services.machine.replace(final_play)
+    _step(app, 4)
+    final_play.level.collected = final_play.level.total
+    final_play._win()
+    _step(app, 3)
     # Финал: камера катсцены должна стоять в мировых координатах шота, а не
     # складываться с последним положением игровой камеры (баг пустого неба).
     app.messenger.send("enter")

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "levels": [
+    { "id": "yard", "file": "yard.json" },
+    { "id": "bakery_roofs", "file": "bakery_roofs.json" },
+    { "id": "post_route", "file": "post_route.json" },
+    { "id": "clocktower", "file": "clocktower.json" }
+  ]
+}

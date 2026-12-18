@@ -35,6 +35,10 @@ class Services:
     machine: Any = None
     # Сюжетная вставка при первом входе в игру; сбрасывается только выходом.
     story_intro_seen: bool = False
+    # Прогресс сюжетной кампании: минуты прошлых уровней и итог истории.
+    campaign_minutes: int = 0
+    campaign_total: int = 12
+    campaign_complete: bool = False
 
     def attach(self, node: Any, name: str | None = None) -> Any:
         if name:
