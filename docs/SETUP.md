@@ -13,7 +13,7 @@
 | Движок | Panda3D 1.10.16 (Python-биндинги) |
 | Python | 3.13.x (поддерживается 3.11–3.14, под 3.15 колёс Panda3D нет) |
 | ОС | Windows 10/11 x64, OpenGL 3.3+, свежие драйверы GPU |
-| Состояние | релизный прототип: меню, интро, сюжетные заставки, деревня и 12 минутных часиков, 53 теста, `ruff` чисто |
+| Состояние | релизный прототип: меню, интро, сюжетные заставки, деревня и 12 минутных часиков, 59 тестов, `ruff` чисто |
 
 Репозиторий **приватный**: на новой машине нужен доступ к GitHub
 (логин + PAT/credential manager или `gh auth login`).
@@ -78,7 +78,7 @@ py -3.13 -m venv .venv
 ## 4. Проверка, что всё встало
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q            # 53 passed
+.\.venv\Scripts\python.exe -m pytest -q            # 59 passed
 .\.venv\Scripts\python.exe -m ruff check .         # All checks passed
 .\.venv\Scripts\python.exe tools\run_headless.py   # смоук без окна
 .\.venv\Scripts\python.exe tools\jump_check.py     # прыжок через путь меню → игра
@@ -141,6 +141,7 @@ Kenney смотрят в **-Y**, поэтому персонажу в тюнин
 | Рестарт уровня | F2 |
 | Телепорт на спавн | F3 |
 | Отладочный оверлей | F1 |
+| Полный экран (вкл/выкл) | F11 |
 
 ## 7. Где что настраивается
 
@@ -243,10 +244,11 @@ modes/platformer  →  core  →  panda3d
   не дают интерфейсу конфликтовать с игрой;
 - исправлен ввод: меню больше не отбирает `Space`, добавлена регрессия
   `tests/test_jump_input.py`; победа проверяется `tools/win_check.py`;
-- 53 теста, включая `tests/test_rig.py` (позы суставов, присед),
+- 59 тестов, включая `tests/test_rig.py` (позы суставов, присед),
   `tests/test_movement.py` (скорость приседа), `tests/test_camera.py`
   (кратчайшая дуга автодоворота, вид со спины, FOV 72°), `tests/test_sky.py`
-  (отсутствие шва текстуры неба и кеш), `tests/test_branding.py`
+  (отсутствие шва текстуры неба и кеш), `tests/test_fullscreen.py`
+  (F11: полный экран ↔ окно, no-op в headless), `tests/test_branding.py`
   (JSON и дефолты), `tests/test_story.py`, `tests/test_ui_overlays.py`
   (оверлеи не наслаиваются) и `tests/test_win.py`.
 

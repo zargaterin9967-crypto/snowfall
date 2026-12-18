@@ -238,7 +238,7 @@ HUD (`snowfall/core/ui/hud.py`) — компактная стеклянная к
 ## 8. Проверка
 
 - `ruff check .` — без замечаний;
-- `pytest -q` — 53 теста, включая headless-смоук меню и интро;
+- `pytest -q` — 59 тестов, включая headless-смоук меню и интро;
 - `tools/screenshot.py menu --menu` и `--shot 1/2` — три плана диорамы;
 - `tools/screenshot.py intro --intro` / `intro-title --intro --intro-title` —
   обе фазы интро;

@@ -17,6 +17,7 @@ from panda3d.core import (
     DirectionalLight,
     Fog,
     LColor,
+    WindowProperties,
     load_prc_file_data,
 )
 
@@ -31,7 +32,7 @@ from snowfall.core.physics.world import PhysicsWorld
 from snowfall.core.settings.config import AppConfig
 from snowfall.core.tuning.store import TuningStore
 
-__all__ = ["SnowfallApp", "apply_prc", "load_font"]
+__all__ = ["SnowfallApp", "apply_prc", "fullscreen_properties", "load_font"]
 
 _LOG = logging.getLogger(__name__)
 
@@ -65,6 +66,25 @@ notify-level warning
     )
     if window.headless:
         load_prc_file_data("snowfall", "window-type offscreen\naudio-library-name null")
+
+
+def fullscreen_properties(
+    fullscreen: bool,
+    *,
+    windowed_size: tuple[int, int],
+    display_size: tuple[int, int] = (0, 0),
+) -> WindowProperties:
+    """Свойства окна для F11: полный экран на весь дисплей или окно из конфига."""
+    properties = WindowProperties()
+    if fullscreen:
+        width, height = display_size
+        properties.setFullscreen(True)
+        if width > 0 and height > 0:
+            properties.setSize(width, height)
+    else:
+        properties.setFullscreen(False)
+        properties.setSize(*windowed_size)
+    return properties
 
 
 def _panda_path(path: str | Path) -> str:
@@ -103,6 +123,7 @@ class SnowfallApp(ShowBase):
         super().__init__()
 
         self.app_config = config
+        self._fullscreen = bool(config.window.fullscreen)
         self.set_background_color(0.05, 0.08, 0.14)
         self.camLens.set_fov(72.0)
         self.camLens.set_near_far(0.1, 500.0)
@@ -133,6 +154,26 @@ class SnowfallApp(ShowBase):
         self.loop.start()
 
         self.accept("f1", self._toggle_overlay)
+        self.accept("f11", self.toggle_fullscreen)
+
+    def toggle_fullscreen(self) -> bool:
+        """F11: переключает полный экран; в offscreen/headless-режиме — no-op."""
+        window = self.app_config.window
+        if window.headless or self.win is None:
+            return self._fullscreen
+        self._fullscreen = not self._fullscreen
+        display_size = (0, 0)
+        if self._fullscreen:
+            pipe = getattr(self, "pipe", None)
+            if pipe is not None:
+                display_size = (pipe.get_display_width(), pipe.get_display_height())
+        properties = fullscreen_properties(
+            self._fullscreen,
+            windowed_size=(window.width, window.height),
+            display_size=display_size,
+        )
+        self.win.requestProperties(properties)
+        return self._fullscreen
 
     # --- сборка -------------------------------------------------------------
 
