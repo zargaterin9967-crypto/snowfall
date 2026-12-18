@@ -1,14 +1,13 @@
-"""Контактный лист снежинки: вращение в плоскости и пульсация.
+"""Контактный лист часов-минуты: вращение вокруг вертикали.
 
 Запуск:
-    .venv\\Scripts\\python.exe tools\\flake_sheet.py
+    .venv\\Scripts\\python.exe tools/clock_sheet.py
 
-Результат: docs/shots/snowflake-anim.png
+Результат: docs/shots/clock-anim.png
 """
 
 from __future__ import annotations
 
-import math
 import os
 import sys
 from pathlib import Path
@@ -19,7 +18,11 @@ os.environ.setdefault("SNOWFALL_HEADLESS", "1")
 
 from direct.gui.OnscreenText import OnscreenText  # noqa: E402
 from panda3d.core import (  # noqa: E402
+    AmbientLight,
+    AntialiasAttrib,
+    DirectionalLight,
     Filename,
+    LColor,
     LPoint3,
     TextNode,
     load_prc_file_data,
@@ -36,13 +39,11 @@ load_prc_file_data(
 from direct.showbase.ShowBase import ShowBase  # noqa: E402
 
 from snowfall.core.app.bootstrap import load_font  # noqa: E402
-from snowfall.core.render.models import load_model  # noqa: E402
-from snowfall.core.render.sprites import wrap_billboard_spin  # noqa: E402
+from snowfall.core.render.graybox import make_clock_pickup  # noqa: E402
 
-MODEL = ROOT / "content/models/props/snowflake-a.bam"
 ANGLES = (0, 30, 60, 90, 120, 150)
 SPACING = 0.92
-SIZE = 0.72
+RADIUS = 0.38
 CAM_DISTANCE = 9.2
 LABEL_SCALE = 1.18
 
@@ -50,21 +51,26 @@ LABEL_SCALE = 1.18
 def main() -> int:
     app = ShowBase()
     app.set_background_color(0.02, 0.035, 0.07)
+    app.render.set_antialias(AntialiasAttrib.MAuto)
+    app.render.set_shader_auto()
 
-    font = load_font(app.loader)
+    ambient = AmbientLight("sheet-ambient")
+    ambient.set_color(LColor(0.62, 0.68, 0.82, 1.0))
+    app.render.set_light(app.render.attach_new_node(ambient))
+    key = DirectionalLight("sheet-key")
+    key.set_color(LColor(0.78, 0.70, 0.58, 1.0))
+    key_node = app.render.attach_new_node(key)
+    key_node.set_hpr(-35.0, -35.0, 0.0)
+    app.render.set_light(key_node)
+
+    font = load_font(app.loader, content_dir=ROOT / "content")
     center_z = 0.6
     for index, angle in enumerate(ANGLES):
         x = (index - (len(ANGLES) - 1) / 2.0) * SPACING
-        model = load_model(app.loader, MODEL, target_extent=SIZE)
-        model.set_light_off(1)
-        model.set_two_sided(True)
-        root, spin = wrap_billboard_spin(model, app.cam, f"snowflake-{index}")
-        root.set_pos(x, 0.0, center_z)
-        root.reparent_to(app.render)
-        spin.set_r(angle)
-        # На крайних кадрах показываем максимум и минимум пульсации.
-        pulse = 1.0 + 0.06 * math.cos(math.radians(angle))
-        spin.set_scale(pulse)
+        clock = make_clock_pickup(app.loader, radius=RADIUS)
+        clock.set_pos(x, 0.0, center_z)
+        clock.set_h(angle)
+        clock.reparent_to(app.render)
 
         OnscreenText(
             text=f"{angle}°",
@@ -77,7 +83,7 @@ def main() -> int:
         )
 
     OnscreenText(
-        text="Снежинка: вращение и пульсация",
+        text="Часики-минута: вращение вокруг вертикали",
         font=font,
         pos=(0.0, 0.9),
         scale=0.055,
@@ -94,7 +100,7 @@ def main() -> int:
     for _ in range(3):
         app.taskMgr.step()
 
-    target = ROOT / "docs" / "shots" / "snowflake-anim.png"
+    target = ROOT / "docs" / "shots" / "clock-anim.png"
     target.parent.mkdir(parents=True, exist_ok=True)
     app.win.save_screenshot(Filename.from_os_specific(str(target)))
     print(target)

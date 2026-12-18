@@ -25,9 +25,19 @@ class PlatformerMode:
             raise TuningError("platformer.yaml: нужны gravity и jump")
 
     def create_initial_state(self, services: Services) -> AppState:
-        from snowfall.modes.platformer.states import MainMenuState
+        from snowfall.modes.platformer.menu import DeveloperIntroState
+
+        return DeveloperIntroState(services)
+
+    def create_menu_state(self, services: Services) -> AppState:
+        from snowfall.modes.platformer.menu import MainMenuState
 
         return MainMenuState(services)
+
+    def create_intro_state(self, services: Services) -> AppState:
+        from snowfall.modes.platformer.menu import DeveloperIntroState
+
+        return DeveloperIntroState(services)
 
     def create_play_state(self, services: Services) -> AppState:
         from snowfall.modes.platformer.states import PlayState

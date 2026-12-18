@@ -1,8 +1,13 @@
-"""Следящая камера с пружинным сглаживанием.
+"""Перспективная камера от третьего лица (вид со спины по умолчанию).
 
-Panda3D: yaw = 0 — камера за спиной, персонаж смотрит в +Y. Ручного
-вращения нет: камера держит направление во время движения и плавно
-доворачивается за спину, когда игрок остановился.
+Panda3D: yaw = 0 — камера смотрит в +Y, герой развёрнут в ту же
+сторону, и мы видим его спину. Камера стоит на уровне глаз, без
+верхнего изометрического обзора, плавно следует за игроком и сама
+доворачивается за спину, когда игрок остановился. Движение остаётся
+относительно камеры: W — вглубь кадра, A/D — боком.
+
+Опция ``front_view`` (данные, ``content/tuning/platformer.yaml``)
+разворачивает модель героя лицом к камере — вид спереди.
 """
 
 from __future__ import annotations
@@ -21,19 +26,20 @@ __all__ = ["CameraConfig", "FollowCamera"]
 
 @dataclass(frozen=True, slots=True)
 class CameraConfig:
-    distance: float = 7.5
-    min_distance: float = 3.0
-    max_distance: float = 14.0
-    height: float = 1.1
-    pitch: float = 16.0
-    min_pitch: float = -8.0
-    max_pitch: float = 70.0
+    distance: float = 6.4
+    min_distance: float = 3.4
+    max_distance: float = 8.5
+    height: float = 0.35
+    pitch: float = 4.0
     stiffness: float = 9.0
-    look_height: float = 0.8
-    floor_margin: float = 0.45
-    zoom_step: float = 0.8
+    look_height: float = 0.88
+    floor_margin: float = 0.35
+    zoom_step: float = 0.7
+    shoulder_offset: float = 0.0
+    fov: float = 72.0
     follow_stiffness: float = 8.0
     align_delay: float = 0.35
+    front_view: bool = False
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, Any] | None) -> CameraConfig:
@@ -48,10 +54,15 @@ class CameraConfig:
             pitch=float(data.get("pitch", default.pitch)),
             stiffness=float(data.get("stiffness", default.stiffness)),
             look_height=float(data.get("look_height", default.look_height)),
+            shoulder_offset=float(
+                data.get("shoulder_offset", default.shoulder_offset)
+            ),
+            fov=float(data.get("fov", default.fov)),
             follow_stiffness=float(
                 data.get("follow_stiffness", default.follow_stiffness)
             ),
             align_delay=float(data.get("align_delay", default.align_delay)),
+            front_view=bool(data.get("front_view", default.front_view)),
         )
 
 
@@ -73,8 +84,9 @@ class FollowCamera:
     def follow(self, heading: float, dt: float) -> None:
         """Плавно доворачивает камеру за спину персонажа.
 
-        ``heading`` — угол H персонажа: 0° смотрит в +Y. Камера с тем же
-        yaw находится позади него (см. ``desired_eye``). Угол идёт по
+        ``heading`` — угол H движения: 0° смотрит в +Y; камера с тем же
+        yaw смотрит туда же и остаётся позади героя (в ``front_view`` —
+        перед лицом, поскольку модель развёрнута к камере). Угол идёт по
         кратчайшей дуге, чтобы на переходе через 0/360° не было рывка.
         """
         target = heading % 360.0
@@ -99,8 +111,14 @@ class FollowCamera:
         horizontal = self.distance * math.cos(pitch)
         # Вектор «назад» относительно направления взгляда камеры.
         back = Vec3(math.sin(yaw), -math.cos(yaw), 0.0)
-        return target + back * horizontal + Vec3(
-            0.0, 0.0, self.config.height + self.distance * math.sin(pitch)
+        right = Vec3(math.cos(yaw), math.sin(yaw), 0.0)
+        return (
+            target
+            + back * horizontal
+            + right * self.config.shoulder_offset
+            + Vec3(
+                0.0, 0.0, self.config.height + self.distance * math.sin(pitch)
+            )
         )
 
     def snap(self, target: Vec3) -> None:
@@ -123,4 +141,11 @@ class FollowCamera:
             eye = Vec3(eye.x, eye.y, self.config.floor_margin)
             self._eye = eye
         self.camera.set_pos(eye.x, eye.y, eye.z)
-        self.camera.look_at(LPoint3(target.x, target.y, target.z + self.config.look_height))
+        # Сдвигаем точку взгляда чуть вбок вместе с плечом, чтобы герой
+        # оставался левее центра кадра, а не перекрывал направление бега.
+        yaw = self.yaw_radians
+        right = Vec3(math.cos(yaw), math.sin(yaw), 0.0)
+        look = target + right * (self.config.shoulder_offset * 0.78)
+        self.camera.look_at(
+            LPoint3(look.x, look.y, look.z + self.config.look_height)
+        )

@@ -72,7 +72,7 @@ def main() -> int:
     distance = ((end.x - start.x) ** 2 + (end.y - start.y) ** 2) ** 0.5
     print(f"присед: {distance:.2f} м за 1 с (crouch_speed=3.2)")
 
-    print(f"снежинки: {play.level.collected}/{play.level.total}")
+    print(f"часики: {play.level.collected}/{play.level.total}")
     print(f"тел в мире: {app.services.physics.static_count}")
 
     app.destroy()

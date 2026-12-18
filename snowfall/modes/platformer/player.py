@@ -102,6 +102,7 @@ class Player:
         self.prev = spawn
         self.curr = spawn
         self._facing = 0.0
+        self._visual_facing = 0.0
         self._walk_phase = 0.0
         self._last_step = 0
         self._was_grounded = True
@@ -130,8 +131,18 @@ class Player:
 
     @property
     def facing(self) -> float:
-        """Текущий сглаженный угол корпуса (H, градусы) для следящей камеры."""
+        """Сглаженное направление движения (H, градусы) для автодоворота камеры."""
         return self._facing
+
+    @property
+    def visual_facing(self) -> float:
+        """Куда сейчас развёрнута модель: во front-view — лицом к камере."""
+        return self._visual_facing
+
+    def snap_visual_facing(self, heading: float) -> None:
+        """Мгновенно развернуть модель (старт, респавн, возврат из катсцены)."""
+        self._visual_facing = heading % 360.0
+        self.visual.set_h(self._visual_facing)
 
     # --- цикл ---------------------------------------------------------------
 
@@ -147,16 +158,22 @@ class Player:
         self.prev = self.curr
         self.curr = self.body.position
 
-    def frame_update(self, dt: float, alpha: float) -> None:
+    def frame_update(
+        self,
+        dt: float,
+        alpha: float,
+        *,
+        view_yaw: float | None = None,
+    ) -> None:
         a = min(max(alpha, 0.0), 1.0)
         self._sync_visual(self.prev.lerp(self.curr, a))
-        self._animate(dt)
+        self._animate(dt, view_yaw=view_yaw)
         self.puffs.update(dt)
         self._update_shadow()
 
     # --- анимация -----------------------------------------------------------
 
-    def _animate(self, dt: float) -> None:
+    def _animate(self, dt: float, *, view_yaw: float | None = None) -> None:
         velocity = self.state.velocity
         speed = math.hypot(velocity.x, velocity.y)
         run_speed = max(self.config.run_speed, 1e-6)
@@ -217,9 +234,20 @@ class Player:
             1.0 - 0.13 * squash,
         )
 
+        turn = min(1.0, 18.0 * dt)
         delta = ((self.state.facing - self._facing + 180.0) % 360.0) - 180.0
-        self._facing += delta * min(1.0, 18.0 * dt)
-        self.visual.set_h(self._facing)
+        self._facing = (self._facing + delta * turn) % 360.0
+
+        # Вид со спины: модель смотрит туда, куда движется персонаж.
+        # В front-view (view_yaw задан) — всегда лицом к камере: движение
+        # остаётся обычным (W — вглубь кадра, A/D — боком), а игрок видит
+        # лицо Тика.
+        target_visual = (
+            self._facing if view_yaw is None else (view_yaw + 180.0) % 360.0
+        )
+        vdelta = ((target_visual - self._visual_facing + 180.0) % 360.0) - 180.0
+        self._visual_facing = (self._visual_facing + vdelta * turn) % 360.0
+        self.visual.set_h(self._visual_facing)
 
     def _attach_accessories(self, services: Services) -> None:
         """Шапка едет за головой, шарф — за торсом, вместе с анимацией."""
@@ -234,7 +262,7 @@ class Player:
 
     def _spawn_footstep(self, step: int) -> None:
         left = step % 2 == 0
-        angle = math.radians(self._facing)
+        angle = math.radians(self._visual_facing)
         side = 0.13 if left else -0.13
         feet = self.visual.get_pos()
         self.puffs.burst(

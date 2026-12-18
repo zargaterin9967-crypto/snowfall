@@ -31,3 +31,24 @@ def test_headless_game_runs() -> None:
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert "Traceback" not in output, output
+
+
+def test_headless_menu_and_intro_run() -> None:
+    for autostart, frames in (("menu", "90"), ("intro", "60")):
+        env = {
+            **os.environ,
+            "SNOWFALL_HEADLESS": "1",
+            "SNOWFALL_FRAMES": frames,
+            "SNOWFALL_AUTOSTART": autostart,
+        }
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "main.py")],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output
+        assert "Traceback" not in output, output

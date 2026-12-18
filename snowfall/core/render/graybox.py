@@ -1,4 +1,4 @@
-"""Серые боксы и простые визуалы: серый бокс уровня, персонаж, снежинка."""
+"""Простые визуалы из примитивов: бокс уровня, персонаж, герой, часики-минута."""
 
 from __future__ import annotations
 
@@ -31,13 +31,25 @@ __all__ = [
     "make_hero_accessories",
     "make_hero_hat",
     "make_hero_scarf",
-    "make_snowflake",
+    "make_clock_pickup",
     "make_blob_shadow",
     "make_glow",
 ]
 
 _BOX_MODEL = "models/box"
 _SPHERE_MODEL = "models/misc/sphere"
+
+# Встроенные примитивы: загружаем один раз и копируем — load_model на
+# каждый бокс/сферу стоил ~1.1 мс, копия шаблона стоит ~0.1 мс.
+_PRIMITIVES: dict[str, NodePath] = {}
+
+
+def _primitive(loader: Any, name: str) -> NodePath:
+    template = _PRIMITIVES.get(name)
+    if template is None:
+        template = loader.load_model(name)
+        _PRIMITIVES[name] = template
+    return template
 
 
 def make_box(
@@ -49,11 +61,10 @@ def make_box(
     grid: bool = False,
 ) -> NodePath:
     """Бокс с центром в локальном нуле. Модель models/box занимает 0..1."""
-    model = loader.load_model(_BOX_MODEL)
+    root = NodePath(name)
+    model = _primitive(loader, _BOX_MODEL).copy_to(root)
     model.set_scale(size.x, size.y, size.z)
     model.set_pos(-size.x * 0.5, -size.y * 0.5, -size.z * 0.5)
-    root = NodePath(name)
-    model.reparent_to(root)
     # У стандартных моделей Panda3D есть своя текстура — для плоского стиля она лишняя.
     root.set_texture_off(1)
     if grid:
@@ -74,10 +85,9 @@ def make_sphere(
     *,
     emissive: bool = False,
 ) -> NodePath:
-    model = loader.load_model(_SPHERE_MODEL)
-    model.set_scale(radius)
     root = NodePath(name)
-    model.reparent_to(root)
+    model = _primitive(loader, _SPHERE_MODEL).copy_to(root)
+    model.set_scale(radius)
     root.set_texture_off(1)
     if emissive:
         root.set_material(emissive_material(color(color_name), f"{name}-mat"))
@@ -110,16 +120,102 @@ def make_player_visual(loader: Any) -> NodePath:
     return root
 
 
-def make_snowflake(loader: Any, radius: float = 0.2) -> NodePath:
-    root = NodePath("snowflake")
-    core = make_sphere(loader, radius, "frost", "flake-core", emissive=True)
-    core.reparent_to(root)
-    # Три тонких «луча» в горизонтальной плоскости — шесть концов звезды.
-    for index in range(3):
-        arm = make_box(loader, Vec3(1.25, 0.09, 0.05), "frost", f"flake-arm-{index}")
-        arm.set_material(emissive_material(color("frost"), "flake-arm-mat"))
-        arm.reparent_to(root)
-        arm.set_h(60.0 * index)
+def _clock_face(
+    loader: Any,
+    root: NodePath,
+    radius: float,
+    side: float,
+    name: str,
+) -> None:
+    """Метки, стрелки и ось на одной стороне часов (side = ±1).
+
+    Циферблат плоский, поэтому детали лежат на его поверхности почти
+    вплотную; с торца они не превращаются в чёрную бахрому вокруг диска.
+    """
+    # 12 меток: длинные на 12/3/6/9, короткие между ними.
+    for index in range(12):
+        major = index % 3 == 0
+        length = radius * (0.10 if major else 0.065)
+        width = radius * (0.050 if major else 0.032)
+        pivot = NodePath(f"{name}-tick-pivot-{index}")
+        pivot.set_r(index * 30.0)
+        pivot.set_y(side * radius * 0.374)
+        pivot.reparent_to(root)
+        tick = make_box(
+            loader,
+            Vec3(width, radius * 0.022, length),
+            "coal",
+            f"{name}-tick-{index}",
+        )
+        tick.set_pos(0.0, 0.0, radius * 0.62 - length * 0.5)
+        tick.reparent_to(pivot)
+
+    # 23:48 на двенадцатичасовом циферблате: часовая у 12, минутная у 10.
+    for hand_name, length, width, angle, color_name in (
+        ("hour", radius * 0.36, radius * 0.070, 354.0, "coal"),
+        ("minute", radius * 0.52, radius * 0.045, 288.0, "coal"),
+        ("second", radius * 0.57, radius * 0.018, 24.0, "candy"),
+    ):
+        pivot = NodePath(f"{name}-{hand_name}-pivot")
+        pivot.set_r(angle)
+        pivot.set_y(side * radius * 0.395)
+        pivot.reparent_to(root)
+        hand = make_box(
+            loader,
+            Vec3(width, radius * 0.016, length),
+            color_name,
+            f"{name}-{hand_name}-hand",
+        )
+        hand.set_pos(0.0, 0.0, length * 0.38)
+        hand.reparent_to(pivot)
+
+    pin = make_sphere(loader, radius * 0.075, "gold", f"{name}-pin")
+    pin.set_pos(0.0, side * radius * 0.405, 0.0)
+    pin.reparent_to(root)
+
+
+def make_clock_pickup(loader: Any, radius: float = 0.38) -> NodePath:
+    """Карманные часы-«минута»: золотой обод, светлый циферблат, стрелки.
+
+    Коллектабель читается как часы с любой стороны: у диска два плоских
+    циферблата, а сверху — заводная головка. Вращается вокруг вертикали,
+    поэтому по дороге к башне видно и лицо, и золотой бок.
+    """
+    root = NodePath("minute-clock")
+
+    # Толстый золотой обод: с торца это плотная золотая «монета», а не
+    # тонкая линза. Плоский светлый циферблат выступает перед ободом и
+    # оставляет по кругу широкое золотое кольцо; стрелки и метки лежат на
+    # самом циферблате.
+    rim = make_sphere(loader, 1.0, "gold", "clock-rim")
+    rim.set_scale(radius, radius * 0.32, radius)
+    rim.set_material(emissive_material(color("gold"), "clock-rim-mat", strength=0.22))
+    rim.reparent_to(root)
+
+    for side in (-1.0, 1.0):
+        face = make_sphere(loader, 1.0, "frost", f"clock-face-{side:+.0f}")
+        face.set_scale(radius * 0.76, radius * 0.055, radius * 0.76)
+        face.set_y(side * radius * 0.335)
+        face.set_material(
+            emissive_material(color("frost"), "clock-face-mat", strength=0.48)
+        )
+        face.reparent_to(root)
+        _clock_face(loader, root, radius, side, f"clock-{side:+.0f}")
+
+    # Заводная головка и петелька сверху.
+    stem = make_box(
+        loader,
+        Vec3(radius * 0.22, radius * 0.18, radius * 0.20),
+        "gold",
+        "clock-stem",
+    )
+    stem.set_pos(0.0, 0.0, radius * 1.08)
+    stem.reparent_to(root)
+    knob = make_sphere(loader, radius * 0.115, "gold", "clock-knob")
+    knob.set_pos(0.0, 0.0, radius * 1.27)
+    knob.set_material(emissive_material(color("gold"), "clock-knob-mat", strength=0.3))
+    knob.reparent_to(root)
+
     return root
 
 
@@ -176,9 +272,8 @@ def make_hero_accessories(loader: Any, height: float) -> NodePath:
 
 def make_blob_shadow(loader: Any, radius: float = 0.55) -> NodePath:
     """Мягкое пятно под ногами: дёшево заменяет честные тени."""
-    model = loader.load_model(_SPHERE_MODEL)
     root = NodePath("blob-shadow")
-    model.reparent_to(root)
+    model = _primitive(loader, _SPHERE_MODEL).copy_to(root)
     model.set_scale(radius, radius * 0.85, 0.02)
 
     material = Material("shadow")
@@ -200,7 +295,7 @@ def make_blob_shadow(loader: Any, radius: float = 0.55) -> NodePath:
 _GLOW: Texture | None = None
 
 
-def _glow_texture(size: int = 96) -> Texture:
+def _glow_texture(size: int = 128) -> Texture:
     global _GLOW
     if _GLOW is not None:
         return _GLOW
@@ -211,7 +306,9 @@ def _glow_texture(size: int = 96) -> Texture:
             dx = (x - center) / center
             dy = (y - center) / center
             dist = min(1.0, (dx * dx + dy * dy) ** 0.5)
-            alpha = (1.0 - dist) ** 2.2 * 0.82
+            # Гладкий круглый ореол без квадратной кромки и ступенек.
+            falloff = max(0.0, 1.0 - dist * dist)
+            alpha = falloff * falloff * 0.66
             image.set_xel_a(x, y, 1.0, 1.0, 1.0, alpha)
     texture = Texture("glow")
     texture.load(image)
@@ -230,7 +327,7 @@ def make_glow(
     tint: tuple[float, float, float] = (1.0, 0.72, 0.36),
     name: str = "glow",
 ) -> NodePath:
-    """Мягкий ореол-билборд для фонарей, снежинок и будущих огней."""
+    """Мягкий ореол-билборд для фонарей, часиков и будущих огней."""
     cm = CardMaker(name)
     cm.set_frame(-1.0, 1.0, -1.0, 1.0)
     root = NodePath(cm.generate())

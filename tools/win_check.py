@@ -1,4 +1,4 @@
-"""Проверка победы: собрать все снежинки и увидеть экран «Уровень пройден».
+"""Проверка победы: собрать все часики-минуты и увидеть экран «ПОЛНОЧЬ».
 
 Запуск:
     .venv\\Scripts\\python.exe tools\\win_check.py
@@ -31,7 +31,7 @@ def main() -> int:
 
     flakes = play.level.spec.snowflakes
     if not flakes:
-        print("FAIL: на уровне нет снежинок")
+        print("FAIL: на уровне нет часиков-минут")
         return 1
 
     for flake in flakes:

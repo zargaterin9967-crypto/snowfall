@@ -1,0 +1,51 @@
+characters/character-a            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-b            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-c            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-d            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-e            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-f            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-g            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-h            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-i            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-j            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-k            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-l            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-m            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-n            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-o            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-p            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-q            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+characters/character-r            size =  1.60 x  0.80 x  2.70  min_z =  0.00
+     props/cabin-corner           size =  0.15 x  0.15 x  1.00  min_z = -0.00
+     props/cabin-door-rotate      size =  1.00 x  0.40 x  1.00  min_z = -0.00
+     props/cabin-fence            size =  1.10 x  0.20 x  0.40  min_z =  0.00
+     props/cabin-roof-chimney     size =  1.28 x  1.40 x  1.42  min_z = -0.14
+     props/cabin-roof-snow-corner size =  1.34 x  1.34 x  1.62  min_z = -0.14
+     props/cabin-roof-snow        size =  1.31 x  1.40 x  1.48  min_z = -0.14
+     props/cabin-wall-roof-center size =  1.00 x  0.30 x  1.00  min_z = -0.00
+     props/cabin-wall-wreath      size =  1.00 x  0.41 x  1.00  min_z = -0.00
+     props/cabin-wall             size =  1.00 x  0.30 x  1.00  min_z = -0.00
+     props/cabin-window-a         size =  1.00 x  0.54 x  1.00  min_z = -0.00
+     props/cabin-window-large     size =  1.00 x  0.70 x  1.00  min_z = -0.00
+     props/candy-cane-red         size =  0.30 x  0.10 x  0.45  min_z =  0.00
+     props/floor-wood-snow        size =  1.00 x  1.00 x  0.08  min_z =  0.00
+     props/lantern                size =  0.53 x  0.45 x  1.74  min_z =  0.00
+     props/lights-colored         size =  1.01 x  0.06 x  0.32  min_z =  0.00
+     props/lights-red             size =  1.01 x  0.06 x  0.32  min_z =  0.00
+     props/present-a-cube         size =  0.45 x  0.45 x  0.57  min_z =  0.00
+     props/present-a-rectangle    size =  0.65 x  0.45 x  0.42  min_z =  0.00
+     props/present-a-round        size =  0.55 x  0.55 x  0.57  min_z =  0.00
+     props/present-b-cube         size =  0.45 x  0.45 x  0.47  min_z =  0.00
+     props/reindeer               size =  0.63 x  1.07 x  1.12  min_z =  0.00
+     props/rocks-large            size =  3.14 x  2.69 x  1.71  min_z =  0.00
+     props/rocks-small            size =  1.54 x  1.41 x  0.65  min_z =  0.00
+     props/sled                   size =  0.63 x  1.00 x  0.38  min_z = -0.00
+     props/snow-bunker            size =  1.94 x  1.35 x  0.41  min_z =  0.00
+     props/snow-flat-large        size =  3.09 x  2.41 x  0.10  min_z =  0.00
+     props/snow-pile              size =  0.99 x  1.11 x  0.20  min_z =  0.00
+     props/snowman-hat            size =  1.08 x  0.69 x  1.36  min_z =  0.00
+     props/tree-decorated-snow    size =  1.25 x  1.25 x  2.29  min_z =  0.00
+     props/tree-snow-a            size =  1.19 x  1.19 x  1.92  min_z =  0.00
+     props/tree-snow-b            size =  1.25 x  1.25 x  1.97  min_z =  0.00
+     props/tree-snow-c            size =  1.19 x  1.19 x  1.92  min_z =  0.00
+     props/tree                   size =  1.19 x  1.19 x  1.92  min_z =  0.00

@@ -30,8 +30,11 @@ class Services:
     physics: PhysicsWorld
     tuning: TuningStore
     font: Any | None = None
+    font_bold: Any | None = None
     overlay: DebugOverlay | None = None
     machine: Any = None
+    # Сюжетная вставка при первом входе в игру; сбрасывается только выходом.
+    story_intro_seen: bool = False
 
     def attach(self, node: Any, name: str | None = None) -> Any:
         if name:

@@ -15,8 +15,14 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 os.environ.setdefault("SNOWFALL_HEADLESS", "1")
-os.environ.setdefault("SNOWFALL_AUTOSTART", "play")
 os.environ.setdefault("SNOWFALL_FRAMES", "0")
+
+if "--intro" in sys.argv:
+    os.environ["SNOWFALL_AUTOSTART"] = "intro"
+elif "--menu" in sys.argv or "--controls" in sys.argv or "--about" in sys.argv:
+    os.environ["SNOWFALL_AUTOSTART"] = "menu"
+else:
+    os.environ.setdefault("SNOWFALL_AUTOSTART", "play")
 
 from panda3d.core import Filename  # noqa: E402
 
@@ -29,16 +35,63 @@ def main() -> int:
     name = sys.argv[1] if len(sys.argv) > 1 else "m0"
     wide = "--wide" in sys.argv
     app = SnowfallApp(load_config(), build_registry())
-    for _ in range(45):
+    intro_frames = 245 if "--intro-title" in sys.argv else 45
+    for _ in range(intro_frames if "--intro" in sys.argv else 45):
         app.taskMgr.step()
 
-    play = app.services.machine.current
-    if wide:
+    current = app.services.machine.current
+    play = current if current.name == "play" else None
+    if "--menu" in sys.argv or "--controls" in sys.argv or "--about" in sys.argv:
+        menu = current
+        if "--controls" in sys.argv:
+            menu._show_controls()
+        elif "--about" in sys.argv:
+            menu._show_about()
+        if "--shot" in sys.argv:
+            index = int(sys.argv[sys.argv.index("--shot") + 1])
+            menu._backdrop.show_shot(index, immediate=True)
+        for _ in range(6):
+            app.taskMgr.step()
+    elif ("--opening" in sys.argv or "--ending" in sys.argv) and play is not None:
+        from snowfall.modes.platformer.cutscene import StoryCutsceneState
+
+        kind = "ending" if "--ending" in sys.argv else "opening"
+        play.camera.snap(play.player.position)
+        play.services.machine.push(
+            StoryCutsceneState(play.services, play=play, kind=kind)
+        )
+        cutscene = play.services.machine.current
+        index = (
+            int(sys.argv[sys.argv.index("--shot") + 1])
+            if "--shot" in sys.argv
+            else 0
+        )
+        cutscene.show_shot(index, immediate=True)
+        for _ in range(3):
+            app.taskMgr.step()
+    elif "--dialogue" in sys.argv and play is not None:
+        from snowfall.core.math.vec3 import Vec3
+
+        npcs = play.level.village.npcs
+        if npcs:
+            index = (
+                int(sys.argv[sys.argv.index("--npc") + 1])
+                if "--npc" in sys.argv
+                else 0
+            )
+            npc = npcs[index % len(npcs)]
+            play.player.respawn(Vec3(npc.pos.x, npc.pos.y - 1.7, npc.pos.z))
+            play.camera.yaw = 0.0
+            play.camera.snap(play.player.position)
+            play._start_dialogue(npc)
+            for _ in range(4):
+                app.taskMgr.step()
+    elif wide and play is not None:
         play.camera.distance = 24.0
         play.camera.pitch = 38.0
         play.camera.snap(play.player.position)
         app.taskMgr.step()
-    elif "--crouch" in sys.argv:
+    elif "--crouch" in sys.argv and play is not None:
         # Проверка shift + WASD через настоящий ActionMap.
         play.services.actions.press("shift")
         play.services.actions.press("w")
@@ -52,18 +105,24 @@ def main() -> int:
         play.camera.pitch = 10.0
         play.camera.snap(play.player.position)
         app.graphicsEngine.render_frame()
-    elif "--walk" in sys.argv:
+    elif "--walk" in sys.argv and play is not None:
         # Зафиксировать середину шага для кадра (иначе персонаж стоит в idle).
         rig = getattr(play.player, "rig", None)
         if rig is not None:
             rig.pose(phase=math.pi * 0.5, speed_frac=1.0, grounded=True)
             app.graphicsEngine.render_frame()
-    elif "--jump" in sys.argv:
+    elif "--jump" in sys.argv and play is not None:
         rig = getattr(play.player, "rig", None)
         if rig is not None:
             rig.pose(phase=0.0, speed_frac=1.0, grounded=False, vertical_speed=6.0)
             app.graphicsEngine.render_frame()
-    elif "--win" in sys.argv:
+    elif "--pause" in sys.argv and play is not None:
+        from snowfall.modes.platformer.states import PauseState
+
+        play.services.machine.push(PauseState(play.services))
+        for _ in range(4):
+            app.taskMgr.step()
+    elif "--win" in sys.argv and play is not None:
         # Экран победы для документации: добираем счётчик и показываем плашку.
         play.level.collected = play.level.total
         play.elapsed = 83.0

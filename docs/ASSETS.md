@@ -12,7 +12,7 @@
 
 | Пак | Автор | Файлы | Что внутри | Роль в игре |
 |---|---|---|---|---|
-| `kenney_holiday_kit` | Kenney | GLB/FBX/OBJ, 99 моделей | ёлки, подарки, снеговики, дома, сани, камины | декорации уровней, коллект |
+| `kenney_holiday_kit` | Kenney | GLB/FBX/OBJ, 99 моделей | ёлки, подарки, снеговики, дома, сани, камины | декорации уровней, коллект, диорама меню |
 | `kenney_platformer_kit` | Kenney | GLB/FBX/OBJ, ~150 моделей | блоки, платформы, персонаж, враги, чекпоинты | геометрия уровней, враги |
 | `kenney_blocky_characters` | Kenney | GLB/FBX, 27 анимаций | блочный персонаж с анимациями | прототип Тика / NPC |
 
@@ -32,6 +32,19 @@
 | `kenney_impact_sounds` | Kenney | удары, шаги, хруст | шаги по снегу, приземление |
 | `kenney_ui_audio` | Kenney | клики, переходы | интерфейс |
 
+## Шрифты и UI-ассеты
+
+| Ассет | Автор / лицензия | Где лежит | Роль |
+|---|---|---|---|
+| PT Sans Regular | ParaType, SIL OFL 1.1 | `content/fonts/PT_Sans-Web-Regular.ttf` | основной текст, HUD, тело меню |
+| PT Sans Bold | ParaType, SIL OFL 1.1 | `content/fonts/PT_Sans-Web-Bold.ttf` | заголовки, кнопки, титры |
+| UI Pack 2.0 | Kenney, CC0 1.0 | `content/ui/kenney/` | кнопки normal/hover/pressed, иконки |
+| Панель, стеклянный HUD, иконка часов, снежинка-логотип, виньетка, затемнения | проект, процедурная генерация | `snowfall/core/ui/theme.py` | меню, интро, HUD, пауза, победа |
+
+Лицензии лежат рядом с файлами: `content/fonts/OFL.txt` и
+`content/ui/kenney/LICENSE.txt`. Для запуска игры скачивать UI Pack или шрифты
+не нужно — всё в репозитории.
+
 ## Как это попадает в игру
 
 1. **3D:** `tools/build_models.py` конвертирует выбранные GLB в BAM через
@@ -41,10 +54,16 @@
 2. В рантайме модель грузится через `core/render/models.py`: масштаб к целевой
    высоте или габариту, центр по X/Y, ступни на z=0; поворот задаётся в контенте
    (модели Kenney смотрят в -Y, персонажу нужен `yaw: 180`).
-3. **2D:** PNG → атласы (`TexturePool` / `egg-texture-cards` или прямая загрузка).
-4. **Аудио:** выбранные `.ogg` копируются в `content/audio/` (в git), грузятся
+3. **2D:** UI-текстуры Kenney копируются в `content/ui/kenney/` и грузятся
+   напрямую через `TexturePool`; панели, стеклянная карточка HUD, иконка часов,
+   снежинка-логотип, виньетка и затемнения генерируются `core/ui/theme.py`
+   в `PNMImage`, поэтому внешних фонов нет.
+4. **Шрифты:** TTF копируются в `content/fonts/`; `bootstrap.load_font`
+   конвертирует Windows-путь в `/c/...` для `FontPool` и безопасно откатывается
+   на системный шрифт.
+5. **Аудио:** выбранные `.ogg` копируются в `content/audio/` (в git), грузятся
    через `core/audio/sfx.py`; при отсутствии аудио-устройства игра идёт без звука.
-5. Все пути к ассетам собираются в одном модуле-каталоге, чтобы замена пака
+6. Все пути к ассетам собираются в одном модуле-каталоге, чтобы замена пака
    не требовала правок по всему проекту.
 
 ## Что уже используется
@@ -52,20 +71,28 @@
 | Ассет | Роль |
 |---|---|
 | `character-k` (Blocky Characters) | текущий скин героя; альтернативы — `character-a…r` |
-| `snowflake-a/b/c` (Holiday Kit) | снежинки-собирашки: билборд к камере, вращение в плоскости экрана, пульсация, покачивание |
+| `cabin-*`, `lights-*`, `floor-wood-snow` (Holiday Kit) | модульная изба, окна, крыша, гирлянды и пол в диораме меню |
+| `button-*.png`, `icon-*.png` (UI Pack 2.0) | кнопки меню и модальных окон; копии в `content/ui/kenney/` |
 | `tree-snow-a/b/c`, `tree-decorated-snow` | ёлки уровня и цель |
-| `present-a/b-*`, `sled`, `reindeer`, `lantern`, `cabin-fence`, `rocks-*`, `snow-*` | декор «Серого двора» |
+| `present-a/b-*`, `sled`, `reindeer`, `lantern`, `cabin-fence`, `rocks-*`, `snow-*` | декор «Снежного двора» |
+| `character-c`, `character-f` (Blocky Characters) | жители деревни — Марта, Гриша, Полина |
+| `candy-cane-red`, `lantern`, `lights-colored`, `snowman-hat` | украшения деревни, гирлянды и фонари |
+| Минутные часики | процедурная геометрия `core/render/graybox.py::make_clock_pickup` (без внешнего файла): золотой обод, ледяной циферблат, метки, стрелки, заводная головка |
 | `footstep_snow_000…004` (Impact Sounds) | шаги по снегу → `content/audio/step-*.ogg` |
-| `click2` (UI Audio) | сбор снежинки → `content/audio/collect.ogg` |
+| `click2` (UI Audio) | сбор часиков → `content/audio/collect.ogg` |
 | `jingles_NES00` (Music Jingles) | джингл победы → `content/audio/win.ogg` |
 
 Контактные листы персонажей: `docs/shots/characters.png` (спереди) и
 `characters-back.png` (сзади); генератор — `tools/character_sheet.py`.
+Габариты всех 51 конвертированной модели после нормализации —
+`docs/model-report.txt` (генерирует `tools/build_models.py`).
+Контактный лист вращения минутных часиков — `docs/shots/clock-anim.png`
+(`tools/clock_sheet.py`).
 
 ## Не скачалось
 
 **Quaternius Platformer Kit** (112 моделей, CC0) — Google Drive отдал папку без файлов
-(квота «too many downloads»). Не блокирует M0: у Kenney есть персонаж, враги и платформы.
+(квота «too many downloads»). Не блокирует релиз: у Kenney есть персонаж, враги и платформы.
 Повторить позже:
 
 ```powershell

@@ -1,4 +1,4 @@
-"""Уровень: загрузка из JSON, сборка коллайдеров и визуала, снежинки."""
+"""Уровень: загрузка из JSON, сборка коллайдеров и визуала, часики-минуты."""
 
 from __future__ import annotations
 
@@ -17,11 +17,11 @@ from snowfall.core.math.vec3 import Vec3
 from snowfall.core.render.graybox import (
     make_blob_shadow,
     make_box,
+    make_clock_pickup,
     make_glow,
-    make_snowflake,
 )
 from snowfall.core.render.models import ModelError, load_model
-from snowfall.core.render.sprites import wrap_billboard_spin
+from snowfall.modes.platformer.village import Npc, Village
 
 __all__ = [
     "LevelError",
@@ -37,11 +37,11 @@ _LOG = logging.getLogger(__name__)
 
 SUPPORTED_VERSION = 1
 PICKUP_RADIUS = 0.9
-_FLAKE_SIZE = 0.72
-_FLAKE_BOB = 0.09
-_FLAKE_SWAY = 0.025
-_FLAKE_SPIN = 55.0  # градусов в секунду
-_FLAKE_PULSE = 0.06
+_CLOCK_RADIUS = 0.38
+_CLOCK_BOB = 0.09
+_CLOCK_SWAY = 0.025
+_CLOCK_SPIN = 34.0  # градусов в секунду: часики не мелькают, а показывают лицо
+_CLOCK_PULSE = 0.04
 
 
 class LevelError(RuntimeError):
@@ -174,7 +174,7 @@ def load_level(path: Path) -> LevelSpec:
 
 
 @dataclass(slots=True)
-class _Flake:
+class _ClockPickup:
     node: NodePath
     spin: NodePath
     pos: Vec3
@@ -190,8 +190,9 @@ class Level:
         self.collected = 0
         self._visuals: list[NodePath] = []
         self._lights: list[NodePath] = []
-        self._flakes: list[_Flake] = []
+        self._clocks: list[_ClockPickup] = []
         self._time = 0.0
+        self.village: Village | None = None
 
     @property
     def spawn(self) -> Vec3:
@@ -199,7 +200,18 @@ class Level:
 
     @property
     def total(self) -> int:
-        return len(self._flakes)
+        return len(self._clocks)
+
+    @property
+    def clock_text(self) -> str:
+        """Сюжетные часы: 23:48 + число возвращённых минут."""
+        total = 23 * 60 + 48 + self.collected
+        return f"{(total // 60) % 24:02d}:{total % 60:02d}"
+
+    def nearest_npc(self, player_pos: Vec3) -> Npc | None:
+        if self.village is None:
+            return None
+        return self.village.nearest_npc(player_pos)
 
     def build(self) -> Level:
         for index, box in enumerate(self.spec.boxes):
@@ -216,47 +228,41 @@ class Level:
             self.services.physics.add_static_box(box.pos, box.size, "level")
 
         self._build_props()
+        # Деревня добавляет дома, жителей и башню часов поверх рельефа.
+        self.village = Village(self.services).build()
 
-        for index, flake in enumerate(self.spec.snowflakes):
-            node, spin = self._make_flake(index)
-            node.set_pos(flake.pos.x, flake.pos.y, flake.pos.z)
+        for index, pickup in enumerate(self.spec.snowflakes):
+            node, spin = self._make_clock(index)
+            node.set_pos(pickup.pos.x, pickup.pos.y, pickup.pos.z)
             node.reparent_to(self.services.render)
-            self._flakes.append(
-                _Flake(
+            self._clocks.append(
+                _ClockPickup(
                     node=node,
                     spin=spin,
-                    pos=flake.pos,
-                    value=flake.value,
+                    pos=pickup.pos,
+                    value=pickup.value,
                     phase=index * 0.8,
                 )
             )
         return self
 
-    def _make_flake(self, index: int) -> tuple[NodePath, NodePath]:
-        variants = ("a", "b", "c")
-        models_dir = self.services.config.content_dir / "models" / "props"
-        path = models_dir / f"snowflake-{variants[index % len(variants)]}.bam"
-        try:
-            model = load_model(self.services.loader, path, target_extent=_FLAKE_SIZE)
-            # Снежинка-иконка светится ровно и всегда развёрнута к камере.
-            model.set_light_off(1)
-            model.set_two_sided(True)
-        except ModelError as exc:
-            _LOG.warning("снежинка %s: %s — рисую запасную", path.name, exc)
-            model = make_snowflake(self.services.loader)
+    def _make_clock(self, index: int) -> tuple[NodePath, NodePath]:
+        """Коллектабель-«минута»: карманные часы с золотым ободом.
 
-        # Внешний узел смотрит в камеру, внутренний вращается в её плоскости.
-        # Так билборд не «съедает» вращение иконки.
-        root, spin = wrap_billboard_spin(
-            model,
-            self.services.base.cam,
-            f"snowflake-{index}",
-        )
+        Старые иконки-снежинки выглядели как блёклые пиксельные спрайты;
+        процедурные часы из тех же примитивов читаются как часть мира.
+        """
+        root = NodePath(f"minute-clock-{index}")
+        spin = NodePath("minute-clock-spin")
+        spin.reparent_to(root)
+        clock = make_clock_pickup(self.services.loader, radius=_CLOCK_RADIUS)
+        clock.reparent_to(spin)
+        # Тёплый ореол — как от огонька на башне, а не холодный «снежный».
         glow = make_glow(
             self.services.base.cam,
-            size=1.15,
-            tint=(0.55, 0.86, 1.0),
-            name=f"snowflake-glow-{index}",
+            size=0.62,
+            tint=(1.0, 0.80, 0.40),
+            name=f"minute-clock-glow-{index}",
         )
         glow.reparent_to(root)
         return root, spin
@@ -303,7 +309,7 @@ class Level:
 
                 glow = make_glow(
                     self.services.base.cam,
-                    size=1.7,
+                    size=1.15,
                     tint=(1.0, 0.58, 0.20),
                     name=f"lantern-glow-{len(self._visuals)}",
                 )
@@ -311,36 +317,42 @@ class Level:
                 glow.reparent_to(self.services.render)
                 self._visuals.append(glow)
 
-    def fixed_update(self, player_position: Vec3) -> list[_Flake]:
-        picked: list[_Flake] = []
-        for flake in self._flakes:
-            if flake.taken:
+    def fixed_update(self, player_position: Vec3) -> list[_ClockPickup]:
+        picked: list[_ClockPickup] = []
+        for clock in self._clocks:
+            if clock.taken:
                 continue
-            if flake.pos.distance_to(player_position) <= PICKUP_RADIUS:
-                flake.taken = True
-                flake.node.hide()
+            if clock.pos.distance_to(player_position) <= PICKUP_RADIUS:
+                clock.taken = True
+                clock.node.hide()
                 self.collected += 1
-                picked.append(flake)
+                picked.append(clock)
         return picked
 
     def frame_update(self, dt: float) -> None:
         self._time += dt
-        for flake in self._flakes:
-            if flake.taken:
+        if self.village is not None:
+            self.village.frame_update(dt)
+        for clock in self._clocks:
+            if clock.taken:
                 continue
-            bob = math.sin(self._time * 2.4 + flake.phase) * _FLAKE_BOB
-            sway_x = math.sin(self._time * 1.1 + flake.phase) * _FLAKE_SWAY
-            sway_y = math.cos(self._time * 0.9 + flake.phase * 1.3) * _FLAKE_SWAY
-            flake.node.set_pos(
-                flake.pos.x + sway_x,
-                flake.pos.y + sway_y,
-                flake.pos.z + bob,
+            bob = math.sin(self._time * 2.4 + clock.phase) * _CLOCK_BOB
+            sway_x = math.sin(self._time * 1.1 + clock.phase) * _CLOCK_SWAY
+            sway_y = math.cos(self._time * 0.9 + clock.phase * 1.3) * _CLOCK_SWAY
+            clock.node.set_pos(
+                clock.pos.x + sway_x,
+                clock.pos.y + sway_y,
+                clock.pos.z + bob,
             )
-            flake.spin.set_r((self._time * _FLAKE_SPIN + flake.phase * 45.0) % 360.0)
-            pulse = 1.0 + _FLAKE_PULSE * math.sin(self._time * 3.0 + flake.phase)
-            flake.spin.set_scale(pulse)
+            # Вращение вокруг вертикали: видны то лицо, то золотой обод.
+            clock.spin.set_h((self._time * _CLOCK_SPIN + clock.phase * 45.0) % 360.0)
+            pulse = 1.0 + _CLOCK_PULSE * math.sin(self._time * 3.0 + clock.phase)
+            clock.spin.set_scale(pulse)
 
     def destroy(self) -> None:
+        if self.village is not None:
+            self.village.destroy()
+            self.village = None
         for visual in self._visuals:
             visual.remove_node()
         self._visuals.clear()
@@ -348,7 +360,7 @@ class Level:
             self.services.render.clear_light(light)
             light.remove_node()
         self._lights.clear()
-        for flake in self._flakes:
-            flake.node.remove_node()
-        self._flakes.clear()
+        for clock in self._clocks:
+            clock.node.remove_node()
+        self._clocks.clear()
         self.services.physics.remove_all()

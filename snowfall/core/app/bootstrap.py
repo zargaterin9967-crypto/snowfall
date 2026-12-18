@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any
 
 from direct.showbase.ShowBase import ShowBase
@@ -35,9 +36,16 @@ __all__ = ["SnowfallApp", "apply_prc", "load_font"]
 _LOG = logging.getLogger(__name__)
 
 _FONT_CANDIDATES = (
-    "/c/Windows/Fonts/segoeui.ttf",
-    "/c/Windows/Fonts/arial.ttf",
-    "/c/Windows/Fonts/tahoma.ttf",
+    "PT_Sans-Web-Regular.ttf",
+    "segoeui.ttf",
+    "arial.ttf",
+    "tahoma.ttf",
+)
+_FONT_BOLD_CANDIDATES = (
+    "PT_Sans-Web-Bold.ttf",
+    "seguisb.ttf",
+    "segoeuib.ttf",
+    "arialbd.ttf",
 )
 
 
@@ -59,10 +67,28 @@ notify-level warning
         load_prc_file_data("snowfall", "window-type offscreen\naudio-library-name null")
 
 
-def load_font(loader: Any) -> Any | None:
-    for path in _FONT_CANDIDATES:
+def _panda_path(path: str | Path) -> str:
+    """Panda3D на Windows ждёт Unix-путь вида /c/Users/... для FontPool."""
+    posix = Path(path).as_posix()
+    if len(posix) >= 2 and posix[1] == ":":
+        return f"/{posix[0].lower()}{posix[2:]}"
+    return posix
+
+
+def load_font(
+    loader: Any,
+    *,
+    bold: bool = False,
+    content_dir: Path | None = None,
+) -> Any | None:
+    candidates: list[str] = []
+    names = _FONT_BOLD_CANDIDATES if bold else _FONT_CANDIDATES
+    if content_dir is not None:
+        candidates.extend(str(content_dir / "fonts" / name) for name in names)
+    candidates.extend(f"C:/Windows/Fonts/{name}" for name in names)
+    for path in candidates:
         try:
-            font = loader.load_font(path)
+            font = loader.load_font(_panda_path(path))
         except OSError:
             continue
         if font is not None and font.is_valid():
@@ -94,6 +120,10 @@ class SnowfallApp(ShowBase):
 
         if config.autostart == "play":
             machine.push(mode.create_play_state(services))
+        elif config.autostart == "menu":
+            machine.push(mode.create_menu_state(services))
+        elif config.autostart == "intro":
+            machine.push(mode.create_intro_state(services))
         else:
             machine.push(mode.create_initial_state(services))
 
@@ -152,7 +182,8 @@ class SnowfallApp(ShowBase):
             actions=actions,
             physics=PhysicsWorld(self.render, gravity=-gravity),
             tuning=tuning,
-            font=load_font(self.loader),
+            font=load_font(self.loader, content_dir=content),
+            font_bold=load_font(self.loader, bold=True, content_dir=content),
         )
         if config.debug:
             services.overlay = DebugOverlay(self, services.font)

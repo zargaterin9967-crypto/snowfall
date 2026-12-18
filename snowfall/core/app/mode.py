@@ -24,7 +24,13 @@ class GameMode(Protocol):
         """Однократная регистрация ресурсов и валидация контента."""
 
     def create_initial_state(self, services: Services) -> AppState:
-        """Стартовое состояние: обычно меню."""
+        """Стартовое состояние: интро или меню при запуске."""
+
+    def create_menu_state(self, services: Services) -> AppState:
+        """Главное меню без интро (возврат из паузы)."""
+
+    def create_intro_state(self, services: Services) -> AppState:
+        """Интро разработчика (однократный показ при запуске)."""
 
     def create_play_state(self, services: Services) -> AppState:
         """Сразу игра, минуя меню (для отладки и тестов)."""

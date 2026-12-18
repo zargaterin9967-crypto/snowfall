@@ -1,8 +1,9 @@
 """Снегопад: один GeomPoints и дешёвая анимация в Python.
 
 Такие частицы не требуют PTF-файлов и внешних ассетов: точки рисуются
-квадратиками, чего для снега достаточно. Контейнер следует за игроком,
-поэтому снег есть всегда и везде.
+мягкими круглыми point-спрайтами. Частицы живут в мировых координатах и
+перетекают через границы объёма вокруг игрока, поэтому при движении
+камеры снег имеет параллакс и не выглядит приклеенным к экрану.
 """
 
 from __future__ import annotations
@@ -19,10 +20,13 @@ from panda3d.core import (
     GeomVertexFormat,
     GeomVertexWriter,
     NodePath,
+    TexGenAttrib,
+    TextureStage,
     TransparencyAttrib,
 )
 
 from snowfall.core.math.vec3 import Vec3
+from snowfall.core.render.sprites import soft_dot_texture
 
 __all__ = ["Snowfall"]
 
@@ -36,7 +40,7 @@ class Snowfall:
         height: float = 15.0,
         fall_speed: float = 2.6,
         wind: tuple[float, float] = (0.7, 0.25),
-        thickness: float = 3.0,
+        thickness: float = 5.0,
         seed: int = 2024,
     ) -> None:
         self.count = count
@@ -47,6 +51,7 @@ class Snowfall:
         self._rng = random.Random(seed)
         self._phase = [self._rng.uniform(0.0, math.tau) for _ in range(count)]
         self._time = 0.0
+        self._initialized = False
 
         self._positions: list[list[float]] = [
             [
@@ -70,10 +75,14 @@ class Snowfall:
         geom_node.add_geom(geom)
 
         self.node = NodePath(geom_node)
-        self.node.set_texture_off(1)
+        # Круглый point-спрайт: квадратные точки снега выглядели как
+        # битые пиксели, особенно на тёмном небе.
+        stage = TextureStage("snow-dot")
+        self.node.set_texture(stage, soft_dot_texture())
+        self.node.set_tex_gen(stage, TexGenAttrib.M_point_sprite)
         self.node.set_light_off(1)
         self.node.set_material_off(1)
-        self.node.set_color(0.94, 0.97, 1.0, 0.85)
+        self.node.set_color(0.94, 0.97, 1.0, 0.88)
         self.node.set_transparency(TransparencyAttrib.MAlpha)
         self.node.set_render_mode_thickness(thickness, True)
         self.node.set_bin("transparent", 30)
@@ -91,27 +100,33 @@ class Snowfall:
         wind_x = self.wind.x * dt
         wind_y = self.wind.y * dt
         fall = self.fall_speed * dt
+        low_z = center.z - height * 0.5
+        high_z = center.z + height * 0.5
+        span = radius * 2.0
+
+        if not self._initialized:
+            self._initialized = True
+            for point in self._positions:
+                point[0] += center.x
+                point[1] += center.y
+                point[2] += low_z
 
         for index, point in enumerate(self._positions):
             point[2] -= fall * (0.7 + 0.6 * (index % 7) / 6.0)
             point[0] += wind_x + math.sin(self._time * 1.7 + self._phase[index]) * 0.35 * dt
             point[1] += wind_y
 
-            if point[2] < 0.0:
-                point[2] += height
-                point[0] = self._rng.uniform(-radius, radius)
-                point[1] = self._rng.uniform(-radius, radius)
-            if point[0] < -radius:
-                point[0] += radius * 2.0
-            elif point[0] > radius:
-                point[0] -= radius * 2.0
-            if point[1] < -radius:
-                point[1] += radius * 2.0
-            elif point[1] > radius:
-                point[1] -= radius * 2.0
+            if point[2] < low_z:
+                point[2] = high_z - ((low_z - point[2]) % height)
+                point[0] = center.x + self._rng.uniform(-radius, radius)
+                point[1] = center.y + self._rng.uniform(-radius, radius)
+            elif point[2] > high_z:
+                point[2] = low_z + ((point[2] - low_z) % height)
+
+            point[0] = center.x + ((point[0] - center.x + radius) % span) - radius
+            point[1] = center.y + ((point[1] - center.y + radius) % span) - radius
 
         self._flush_vertices()
-        self.node.set_pos(center.x, center.y, center.z - height * 0.5)
 
     def _flush_vertices(self) -> None:
         writer = self._writer

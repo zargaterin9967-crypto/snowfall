@@ -23,14 +23,21 @@ jump:
   ground_snap_velocity: -1.5
 
 camera:
-  distance: 7.5
-  min_distance: 3.0
-  max_distance: 14.0
-  height: 1.2
-  pitch: 16.0
+  # Перспективная камера от третьего лица: классический вид со спины,
+  # на уровне глаз — без верхнего изометрического обзора. Режим
+  # front_view (герой лицом к камере) можно включить здесь же.
+  front_view: false
+  distance: 6.4
+  min_distance: 3.4
+  max_distance: 8.5
+  height: 0.35
+  pitch: 4.0
   stiffness: 9.0
-  look_height: 0.8
-  # Автодоворот за спину, когда игрок уже стоит (после align_delay секунд).
+  look_height: 0.88
+  shoulder_offset: 0.0
+  fov: 72.0
+  # Автодоворот в направлении движения, когда игрок уже стоит
+  # (после align_delay секунд).
   follow_stiffness: 8.0
   align_delay: 0.35
 
@@ -53,3 +60,4 @@ input:
   right: [d, arrow_right]
   jump: [space]
   crouch: [shift, lshift, rshift]
+  interact: [e]

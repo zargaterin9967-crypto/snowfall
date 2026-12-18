@@ -1,0 +1,757 @@
+"""Живая деревня Снежного двора: избы, жители, часы и гирлянды.
+
+Village — композиция поверх геометрии уровня. Дома и башня добавляют
+статические коллайдеры в ``PhysicsWorld``, а визуал собирается из тех же
+Kenney-моделей, что и меню. Жители не участвуют в физике: с ними можно
+поговорить, когда Тик стоит рядом.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from panda3d.core import (
+    LColor,
+    LineSegs,
+    NodePath,
+    PointLight,
+    TextNode,
+    TransparencyAttrib,
+)
+from panda3d.core import Vec3 as PandaVec3
+
+from snowfall.core.app.services import Services
+from snowfall.core.math.vec3 import Vec3
+from snowfall.core.render.graybox import (
+    make_blob_shadow,
+    make_box,
+    make_glow,
+    make_sphere,
+)
+from snowfall.core.render.materials import (
+    color,
+    emissive_material,
+    flat_material,
+)
+from snowfall.core.render.models import ModelError, load_model
+from snowfall.core.render.rig import BlockyRig
+
+__all__ = ["Village", "Npc"]
+
+_HOUSE_WIDTH = 5.0
+_HOUSE_DEPTH = 4.0
+_HOUSE_HEIGHT = 3.0
+_ROOF_HEIGHT = 0.25
+_ROOF_TOP = _HOUSE_HEIGHT + _ROOF_HEIGHT
+_NPC_HEIGHT = 1.65
+
+
+@dataclass(frozen=True, slots=True)
+class _HouseLayout:
+    key: str
+    sign: str
+    x: float
+    y: float
+    yaw: float
+    npc_model: str
+    npc_name: str
+    npc_role: str
+    npc_pos: tuple[float, float]
+    npc_heading: float
+    lines: tuple[str, ...]
+
+
+@dataclass(slots=True)
+class Npc:
+    key: str
+    name: str
+    role: str
+    pos: Vec3
+    root: NodePath
+    rig: BlockyRig | None
+    lines: tuple[str, ...]
+    phase: float = 0.0
+
+
+@dataclass(slots=True)
+class _Glow:
+    node: NodePath
+    size: float
+    phase: float
+    speed: float
+    amplitude: float = 0.035
+
+
+@dataclass(slots=True)
+class _Smoke:
+    node: NodePath
+    base: tuple[float, float, float]
+    phase: float
+    speed: float
+    drift: float
+
+
+# Три дома вокруг площади и башня часов. NPC стоят на земле рядом с домом,
+# чтобы игрок видел приглашение «E — поговорить» ещё до прыжка на крышу.
+_HOUSES: tuple[_HouseLayout, ...] = (
+    _HouseLayout(
+        key="bakery",
+        sign="ПЕКАРНЯ",
+        x=-9.5,
+        y=-9.5,
+        yaw=90.0,
+        npc_model="character-a",
+        npc_name="Марта",
+        npc_role="пекарь",
+        npc_pos=(-4.5, -9.4),
+        npc_heading=-75.0,
+        lines=(
+            "Тик, миленький! Вьюга так закружила двор, что с башни слетели все минуты.",
+            "Я нашла одни часики прямо в тесте — холодные, даже печь их не растопила! "
+            "Остальные, наверное, разлетелись по крышам.",
+            "Верни их на башню до полуночи, и Новый год обязательно наступит!",
+        ),
+    ),
+    _HouseLayout(
+        key="workshop",
+        sign="МАСТЕРСКАЯ",
+        x=9.5,
+        y=-2.0,
+        yaw=-90.0,
+        npc_model="character-c",
+        npc_name="Гриша",
+        npc_role="механик",
+        npc_pos=(6.0, -0.6),
+        npc_heading=120.0,
+        lines=(
+            "Часы встали ровно в 23:48. Шестерёнки целы, а вот двенадцати минутных "
+            "часиков не хватает.",
+            "Каждые такие часики — одна минута. Найдёшь все двенадцать — "
+            "стрелки снова пойдут.",
+            "На крыши можно забраться по ящикам. Только не свались, часовщик!",
+        ),
+    ),
+    _HouseLayout(
+        key="post",
+        sign="ПОЧТА",
+        x=-7.2,
+        y=6.5,
+        yaw=90.0,
+        npc_model="character-f",
+        npc_name="Полина",
+        npc_role="почтальон",
+        npc_pos=(-5.8, 3.4),
+        npc_heading=-135.0,
+        lines=(
+            "Последнее письмо Деду Морозу готово, но отправить его можно только "
+            "после боя курантов.",
+            "Если часы не пробьют полночь, письмо опоздает на целый год. Поторопись!",
+            "Загляни на крыши и поднимись по ступеням к башне. Там последние "
+            "часики!",
+        ),
+    ),
+)
+
+
+def _world(
+    origin: tuple[float, float],
+    yaw: float,
+    local_x: float,
+    local_y: float,
+) -> tuple[float, float]:
+    angle = math.radians(yaw)
+    cos_a = math.cos(angle)
+    sin_a = math.sin(angle)
+    return (
+        origin[0] + local_x * cos_a - local_y * sin_a,
+        origin[1] + local_x * sin_a + local_y * cos_a,
+    )
+
+
+class Village:
+    def __init__(self, services: Services) -> None:
+        self.services = services
+        self.root = NodePath("village")
+        self.root.reparent_to(services.render)
+        self._lights: list[NodePath] = []
+        self._glows: list[_Glow] = []
+        self._smoke: list[_Smoke] = []
+        self._npcs: list[Npc] = []
+        self._time = 0.0
+
+    @property
+    def npcs(self) -> tuple[Npc, ...]:
+        return tuple(self._npcs)
+
+    # --- сборка -------------------------------------------------------------
+
+    def build(self) -> Village:
+        for layout in _HOUSES:
+            self._build_house(layout)
+        self._build_clock_tower()
+        self._build_string_lights()
+        self._build_npcs()
+        self.frame_update(0.0)
+        return self
+
+    def _load(
+        self,
+        parent: NodePath,
+        name: str,
+        *,
+        height: float | None = None,
+        pos: tuple[float, float, float] = (0.0, 0.0, 0.0),
+        yaw: float = 0.0,
+        shadow: bool = False,
+    ) -> NodePath | None:
+        path = self.services.config.content_dir / "models" / "props" / f"{name}.bam"
+        try:
+            node = load_model(self.services.loader, path, target_height=height)
+        except ModelError:
+            return None
+        node.set_h(yaw)
+        node.set_pos(*pos)
+        node.reparent_to(parent)
+        if shadow:
+            bounds = node.get_tight_bounds()
+            radius = 0.45
+            if bounds is not None:
+                low, high = bounds
+                radius = max(0.25, min(1.2, (high.x - low.x) * 0.45))
+            blob = make_blob_shadow(self.services.loader, radius)
+            blob.set_pos(pos[0], pos[1], pos[2] + 0.015)
+            blob.reparent_to(parent)
+        return node
+
+    def _box(
+        self,
+        parent: NodePath,
+        size: tuple[float, float, float],
+        pos: tuple[float, float, float],
+        color_name: str,
+        name: str,
+        *,
+        emissive: float = 0.0,
+    ) -> NodePath:
+        node = make_box(self.services.loader, Vec3(*size), color_name, name)
+        if emissive > 0.0:
+            node.set_material(
+                emissive_material(
+                    color(color_name), f"{name}-mat", strength=emissive
+                )
+            )
+        node.set_pos(*pos)
+        node.reparent_to(parent)
+        return node
+
+    def _add_glow(
+        self,
+        pos: tuple[float, float, float],
+        *,
+        size: float,
+        tint: tuple[float, float, float],
+        name: str,
+        parent: NodePath | None = None,
+        phase: float = 0.0,
+        speed: float = 2.6,
+        amplitude: float = 0.035,
+    ) -> NodePath:
+        glow = make_glow(
+            self.services.base.cam,
+            size=size,
+            tint=tint,
+            name=name,
+        )
+        glow.set_pos(*pos)
+        glow.reparent_to(self.root if parent is None else parent)
+        self._glows.append(
+            _Glow(
+                node=glow,
+                size=size,
+                phase=phase,
+                speed=speed,
+                amplitude=amplitude,
+            )
+        )
+        return glow
+
+    def _add_light(
+        self,
+        pos: tuple[float, float, float],
+        *,
+        tint: tuple[float, float, float],
+        name: str,
+        max_distance: float = 8.0,
+    ) -> None:
+        light = PointLight(name)
+        light.set_color(LColor(*tint, 1.0))
+        light.set_attenuation(PandaVec3(1.0, 0.14, 0.04))
+        light.set_max_distance(max_distance)
+        node = self.services.render.attach_new_node(light)
+        node.set_pos(*pos)
+        self.services.render.set_light(node)
+        self._lights.append(node)
+
+    def _build_house(self, layout: _HouseLayout) -> None:
+        house = NodePath(f"house-{layout.key}")
+        house.set_pos(layout.x, layout.y, 0.0)
+        house.set_h(layout.yaw)
+        house.reparent_to(self.root)
+
+        # Корпус и снежная крыша: коллайдеры повторяют видимую геометрию.
+        self.services.physics.add_static_box(
+            Vec3(layout.x, layout.y, _HOUSE_HEIGHT * 0.5),
+            Vec3(_HOUSE_DEPTH, _HOUSE_WIDTH, _HOUSE_HEIGHT),
+            f"house-{layout.key}",
+        )
+        self.services.physics.add_static_box(
+            Vec3(layout.x, layout.y, _HOUSE_HEIGHT + _ROOF_HEIGHT * 0.5),
+            Vec3(_HOUSE_DEPTH + 0.6, _HOUSE_WIDTH + 0.6, _ROOF_HEIGHT),
+            f"roof-{layout.key}",
+        )
+
+        self._box(
+            house,
+            (_HOUSE_WIDTH, _HOUSE_DEPTH, _HOUSE_HEIGHT),
+            (0.0, 0.0, _HOUSE_HEIGHT * 0.5),
+            "wood",
+            f"{layout.key}-body",
+        )
+        self._box(
+            house,
+            (_HOUSE_WIDTH + 0.6, _HOUSE_DEPTH + 0.6, _ROOF_HEIGHT),
+            (0.0, 0.0, _HOUSE_HEIGHT + _ROOF_HEIGHT * 0.5),
+            "snow",
+            f"{layout.key}-roof",
+        )
+        self._box(
+            house,
+            (_HOUSE_WIDTH + 0.12, _HOUSE_DEPTH + 0.12, 0.16),
+            (0.0, 0.0, _HOUSE_HEIGHT - 0.02),
+            "coal",
+            f"{layout.key}-fascia",
+        )
+
+        # Бревенчатый фасад: 5×3 модульных сегментов Kenney.
+        for row in range(3):
+            for column in range(5):
+                self._load(
+                    house,
+                    "cabin-wall",
+                    pos=(column - 2.0, -2.06, float(row)),
+                )
+
+        # Крыльцо, дверь и венок.
+        self._box(
+            house,
+            (2.1, 0.72, 0.12),
+            (0.0, -2.38, 0.06),
+            "snow",
+            f"{layout.key}-porch",
+        )
+        self._load(
+            house,
+            "cabin-door-rotate",
+            height=1.85,
+            pos=(0.0, -2.23, 0.0),
+        )
+        self._load(
+            house,
+            "cabin-wall-wreath",
+            height=0.54,
+            pos=(0.0, -2.38, 2.06),
+        )
+
+        # Тёплые окна с рамами и ореолами.
+        for index, x in enumerate((-1.55, 1.55)):
+            self._box(
+                house,
+                (0.86, 0.06, 0.76),
+                (x, -2.25, 1.57),
+                "coal",
+                f"{layout.key}-window-frame-{index}",
+            )
+            self._box(
+                house,
+                (0.68, 0.07, 0.58),
+                (x, -2.29, 1.57),
+                "gold",
+                f"{layout.key}-window-{index}",
+                emissive=1.25,
+            )
+            self._box(
+                house,
+                (0.055, 0.05, 0.60),
+                (x, -2.34, 1.57),
+                "wood",
+                f"{layout.key}-window-bar-v-{index}",
+            )
+            self._box(
+                house,
+                (0.70, 0.05, 0.055),
+                (x, -2.34, 1.57),
+                "wood",
+                f"{layout.key}-window-bar-h-{index}",
+            )
+            wx, wy = _world((layout.x, layout.y), layout.yaw, x, -2.42)
+            self._add_glow(
+                (wx, wy, 1.62),
+                size=1.10,
+                tint=(1.0, 0.58, 0.20),
+                name=f"{layout.key}-window-glow-{index}",
+                phase=0.6 + index * 1.7,
+                speed=2.1,
+                amplitude=0.04,
+            )
+
+        # Труба, снежная шапка и дым.
+        chimney_x, chimney_y = 1.65, 0.9
+        self._box(
+            house,
+            (0.54, 0.54, 1.34),
+            (chimney_x, chimney_y, 3.82),
+            "wood",
+            f"{layout.key}-chimney",
+        )
+        self._box(
+            house,
+            (0.72, 0.72, 0.14),
+            (chimney_x, chimney_y, 4.56),
+            "snow",
+            f"{layout.key}-chimney-cap",
+        )
+        for index in range(4):
+            puff = make_box(
+                self.services.loader,
+                Vec3(0.26, 0.22, 0.20),
+                "snow",
+                f"{layout.key}-smoke-{index}",
+            )
+            puff.set_material(flat_material((0.78, 0.86, 0.98, 1.0), "smoke-mat"))
+            puff.set_light_off(1)
+            puff.set_transparency(TransparencyAttrib.MAlpha)
+            puff.set_depth_write(False)
+            puff.set_bin("transparent", 42)
+            puff.reparent_to(house)
+            self._smoke.append(
+                _Smoke(
+                    node=puff,
+                    base=(chimney_x, chimney_y, 4.72),
+                    phase=index / 4.0,
+                    speed=0.23 + 0.015 * (index % 2),
+                    drift=0.55 if layout.key != "workshop" else -0.45,
+                )
+            )
+
+        # Тёплый свет у входа.
+        lx, ly = _world((layout.x, layout.y), layout.yaw, 0.0, -3.0)
+        self._add_light(
+            (lx, ly, 1.7),
+            tint=(1.0, 0.52, 0.20),
+            name=f"{layout.key}-warm-light",
+            max_distance=8.0,
+        )
+
+        # Вывеска-билборд, чтобы дом читался с любой точки площади.
+        sx, sy = _world((layout.x, layout.y), layout.yaw, 0.0, -2.52)
+        self._make_sign(layout.sign, (sx, sy, 2.62), layout.key)
+
+    def _make_sign(
+        self,
+        text: str,
+        pos: tuple[float, float, float],
+        key: str,
+    ) -> None:
+        node = TextNode(f"sign-{key}")
+        node.setText(text)
+        if self.services.font_bold is not None:
+            node.setFont(self.services.font_bold)
+        node.setAlign(TextNode.ACenter)
+        node.setTextColor(LColor(1.0, 0.86, 0.48, 1.0))
+        node.setShadow(0.055, 0.055)
+        node.setShadowColor(LColor(0.015, 0.02, 0.045, 0.95))
+        sign = self.root.attach_new_node(node)
+        sign.set_light_off(1)
+        sign.set_billboard_point_eye(self.services.base.cam, 0.0, False)
+        sign.set_scale(0.23)
+        sign.set_pos(*pos)
+        sign.set_bin("transparent", 45)
+        sign.set_depth_write(False)
+
+    def _build_clock_tower(self) -> None:
+        # Башня стоит на верхней террасе (world z=2.8). Геометрия корпуса и
+        # крыши уже есть в JSON; здесь — часы, окна, гирлянда и свет.
+        tower = NodePath("clock-tower")
+        tower.set_pos(0.0, 15.5, 2.8)
+        tower.reparent_to(self.root)
+
+        for row in range(8):
+            for column in range(4):
+                self._load(
+                    tower,
+                    "cabin-wall",
+                    pos=(column - 1.5, -2.06, float(row)),
+                )
+
+        # Окна на стволе башни.
+        for index, z in enumerate((1.9, 3.45)):
+            self._box(
+                tower,
+                (0.70, 0.08, 1.0),
+                (0.0, -2.22, z),
+                "coal",
+                f"tower-window-frame-{index}",
+            )
+            self._box(
+                tower,
+                (0.52, 0.09, 0.82),
+                (0.0, -2.26, z),
+                "gold",
+                f"tower-window-{index}",
+                emissive=1.15,
+            )
+            glow = self._add_glow(
+                (0.0, -2.6, z),
+                size=1.10,
+                tint=(1.0, 0.58, 0.20),
+                name=f"tower-window-glow-{index}",
+                parent=tower,
+                phase=index * 1.4,
+                speed=2.0,
+            )
+            del glow
+
+        # Циферблат: золотой обод, светлое поле, метки и стрелки на 23:48.
+        self._box(
+            tower,
+            (2.85, 0.14, 2.85),
+            (0.0, -2.20, 5.7),
+            "gold",
+            "clock-rim",
+        )
+        face = self._box(
+            tower,
+            (2.36, 0.15, 2.36),
+            (0.0, -2.26, 5.7),
+            "frost",
+            "clock-face",
+        )
+        face.set_material(emissive_material(color("frost"), "clock-face-mat", strength=0.55))
+        for index in range(12):
+            angle = math.radians(index * 30.0)
+            radius = 0.95 if index % 3 == 0 else 0.88
+            marker_size = (0.14, 0.06, 0.14) if index % 3 == 0 else (0.085, 0.06, 0.085)
+            self._box(
+                tower,
+                marker_size,
+                (
+                    math.sin(angle) * radius,
+                    -2.36,
+                    5.7 + math.cos(angle) * radius,
+                ),
+                "coal",
+                f"clock-marker-{index}",
+            )
+
+        pivot = NodePath("clock-hands")
+        pivot.set_pos(0.0, -2.40, 5.7)
+        pivot.reparent_to(tower)
+        # 23:48 → часовая 354°, минутная 288°; секундная замерла.
+        for name, length, width, color_name, angle in (
+            ("hour-hand", 0.62, 0.14, "coal", 354.0),
+            ("minute-hand", 0.95, 0.10, "coal", 288.0),
+            ("second-hand", 1.12, 0.045, "candy", 0.0),
+        ):
+            hand_pivot = NodePath(name)
+            hand_pivot.set_r(angle)
+            hand_pivot.reparent_to(pivot)
+            self._box(
+                hand_pivot,
+                (width, 0.06, length),
+                (0.0, 0.0, length * 0.5),
+                color_name,
+                f"{name}-bar",
+            )
+        pin = make_sphere(self.services.loader, 0.11, "gold", "clock-pin")
+        pin.set_pos(0.0, -2.46, 5.7)
+        pin.reparent_to(tower)
+
+        self._add_glow(
+            (0.0, -2.85, 5.7),
+            size=2.60,
+            tint=(1.0, 0.80, 0.42),
+            name="clock-glow",
+            parent=tower,
+            speed=1.3,
+            amplitude=0.025,
+        )
+        self._add_light(
+            (0.0, 12.4, 8.6),
+            tint=(1.0, 0.78, 0.40),
+            name="clock-warm-light",
+            max_distance=13.0,
+        )
+
+        # Гирлянда под часами.
+        for index, x in enumerate((-1.8, -1.2, -0.6, 0.0, 0.6, 1.2, 1.8)):
+            self._add_glow(
+                (x, -2.55, 7.38 - 0.10 * math.sin(index * 0.9)),
+                size=0.22,
+                tint=(1.0, 0.32, 0.22) if index % 2 else (1.0, 0.82, 0.34),
+                name=f"tower-garland-{index}",
+                parent=tower,
+                phase=index * 0.8,
+                speed=2.4,
+                amplitude=0.10,
+            )
+
+        # Звезда на шпиле.
+        star = make_sphere(self.services.loader, 0.20, "gold", "tower-star", emissive=True)
+        star.set_pos(0.0, 0.0, 8.55)
+        star.reparent_to(tower)
+        self._add_glow(
+            (0.0, 0.0, 8.55),
+            size=1.05,
+            tint=(1.0, 0.84, 0.42),
+            name="tower-star-glow",
+            parent=tower,
+            speed=1.7,
+            amplitude=0.06,
+        )
+
+    def _build_string_lights(self) -> None:
+        strings = (
+            (-7.0, -4.8, 3.45, 7.0, -4.8, 3.45, 11, 0.45),
+            (-6.6, 2.4, 3.30, 6.6, 2.4, 3.30, 9, 0.36),
+        )
+        for string_index, (x1, y1, z1, x2, y2, z2, count, sag) in enumerate(strings):
+            dx = x2 - x1
+            dy = y2 - y1
+            # Провод идёт по той же дуге провисания, что и лампочки: раньше
+            # это была прямая чёрная палка, а огоньки висели под ней дугой.
+            wire_segs = LineSegs(f"garland-wire-{string_index}")
+            wire_segs.set_color(0.16, 0.22, 0.32, 0.95)
+            wire_segs.set_thickness(1.25)
+            samples = 28
+            for sample in range(samples + 1):
+                t = sample / samples
+                drop = math.sin(math.pi * t) * sag
+                point = (x1 + dx * t, y1 + dy * t, z1 + (z2 - z1) * t - drop)
+                if sample == 0:
+                    wire_segs.move_to(*point)
+                else:
+                    wire_segs.draw_to(*point)
+            wire = NodePath(wire_segs.create())
+            wire.set_light_off(1)
+            wire.set_depth_write(False)
+            wire.set_bin("transparent", 35)
+            wire.reparent_to(self.root)
+            for index in range(count):
+                t = (index + 0.5) / count
+                drop = math.sin(math.pi * t) * sag
+                self._add_glow(
+                    (
+                        x1 + dx * t,
+                        y1 + dy * t,
+                        z1 + (z2 - z1) * t - drop,
+                    ),
+                    size=0.22,
+                    tint=(1.0, 0.34, 0.22)
+                    if (index + string_index) % 2
+                    else (1.0, 0.82, 0.34),
+                    name=f"garland-{string_index}-{index}",
+                    phase=index * 0.7 + string_index * 1.3,
+                    speed=2.2,
+                    amplitude=0.11,
+                )
+
+    def _build_npcs(self) -> None:
+        for index, layout in enumerate(_HOUSES):
+            root = NodePath(f"npc-{layout.key}")
+            root.set_pos(layout.npc_pos[0], layout.npc_pos[1], 0.0)
+            root.set_h(layout.npc_heading)
+            root.reparent_to(self.root)
+            path = (
+                self.services.config.content_dir
+                / "models"
+                / "characters"
+                / f"{layout.npc_model}.bam"
+            )
+            try:
+                model = load_model(self.services.loader, path, target_height=_NPC_HEIGHT)
+                model.set_h(180.0)
+            except ModelError:
+                model = make_sphere(
+                    self.services.loader, 0.32, "snow", f"{layout.key}-fallback"
+                )
+                model.set_pos(0.0, 0.0, 0.9)
+            model.reparent_to(root)
+            rig = BlockyRig.create(model)
+            if rig is not None:
+                rig.pose(phase=index * 1.4, speed_frac=0.0, grounded=True)
+            shadow = make_blob_shadow(self.services.loader, 0.44)
+            shadow.set_pos(layout.npc_pos[0], layout.npc_pos[1], 0.018)
+            shadow.reparent_to(self.root)
+            self._npcs.append(
+                Npc(
+                    key=layout.key,
+                    name=layout.npc_name,
+                    role=layout.npc_role,
+                    pos=Vec3(layout.npc_pos[0], layout.npc_pos[1], 0.0),
+                    root=root,
+                    rig=rig,
+                    lines=layout.lines,
+                    phase=index * 1.7,
+                )
+            )
+
+    # --- запросы и анимация -------------------------------------------------
+
+    def nearest_npc(self, player_pos: Vec3, radius: float = 2.35) -> Npc | None:
+        best: Npc | None = None
+        best_distance = radius
+        for npc in self._npcs:
+            if abs((player_pos.z - 0.9) - npc.pos.z) > 1.3:
+                continue
+            distance = math.hypot(
+                player_pos.x - npc.pos.x,
+                player_pos.y - npc.pos.y,
+            )
+            if distance <= best_distance:
+                best = npc
+                best_distance = distance
+        return best
+
+    def frame_update(self, dt: float) -> None:
+        self._time += dt
+        time = self._time
+        for glow in self._glows:
+            pulse = 1.0 + glow.amplitude * math.sin(time * glow.speed + glow.phase)
+            glow.node.set_scale(glow.size * pulse)
+        for smoke in self._smoke:
+            progress = (time * smoke.speed + smoke.phase) % 1.0
+            x, y, z = smoke.base
+            smoke.node.set_pos(
+                x + progress * 0.48 * smoke.drift,
+                y - progress * 0.12 * smoke.drift,
+                z + progress * 1.85,
+            )
+            scale = 0.55 + 0.95 * progress
+            smoke.node.set_scale(scale)
+            alpha = (1.0 - progress) ** 1.35 * 0.40
+            smoke.node.set_color(0.78, 0.86, 0.98, alpha)
+        for npc in self._npcs:
+            if npc.rig is not None:
+                npc.rig.update(dt, 0.0, True)
+
+    def destroy(self) -> None:
+        for light in self._lights:
+            self.services.render.clear_light(light)
+            light.remove_node()
+        self._lights.clear()
+        self._glows.clear()
+        self._smoke.clear()
+        self._npcs.clear()
+        if not self.root.is_empty():
+            self.root.remove_node()

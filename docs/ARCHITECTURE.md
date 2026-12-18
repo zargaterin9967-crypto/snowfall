@@ -4,7 +4,7 @@
 контракты, правила и границы. Он же — чек-лист для код-ревью: если код противоречит
 этому документу, либо код правится, либо документ обновляется (через ADR).
 
-Связанные документы: `docs/CONCEPT.md`, `docs/ASSETS.md`, `docs/adr/*`.
+Связанные документы: `docs/CONCEPT.md`, `docs/UI.md`, `docs/ASSETS.md`, `docs/adr/*`.
 
 ---
 
@@ -81,23 +81,32 @@
 | `core/app/bootstrap.py` | prc-настройки, создание ShowBase | всё | M0 |
 | `core/physics/world.py` | обёртка BulletWorld | panda3d.bullet | M0 |
 | `core/physics/character.py` | кинематический персонаж, ground-probe | world | M0 |
-| `core/camera/follow.py` | следящая камера: пружина, автодоворот в покое | math | M0 |
+| `core/camera/follow.py` | камера от третьего лица (вид со спины, обзор 72°): пружина, автодоворот в покое | math | M0 |
 | `core/render/materials.py` | плоские материалы, палитра sRGB → linear | panda3d | M0 |
-| `core/render/graybox.py` | серые боксы, аксессуары героя, blob-тень | materials | M0 |
-| `core/render/sprites.py` | билборд со спином: центрирование иконки, `billboard → spin` | panda3d | M1 |
+| `core/render/graybox.py` | серые боксы, аксессуары героя, blob-тень, процедурные часики-минута | materials | M0 |
+| `core/render/sprites.py` | общие билборды и point-спрайты: `wrap_billboard_spin`, `soft_dot_texture` | panda3d | M1 |
 | `core/render/models.py` | нормализованная загрузка BAM (ступни на z=0) | panda3d | M1 |
 | `core/render/rig.py` | процедурная анимация суставов блочной модели | panda3d | M1 |
 | `core/render/footsteps.py` | пул снежной пыли из-под ног | panda3d | M1 |
 | `core/audio/sfx.py` | короткие звуки, безопасный фолбэк без аудио | panda3d | M1 |
-| `core/render/snow.py` | процедурный снегопад (GeomPoints) | panda3d | M1 |
-| `core/render/sky.py` | небо-сфера: градиент, звёзды | panda3d | M1 |
+| `core/ui/theme.py` | цвет, панели, стеклянный HUD, иконка часов, снежинка-логотип, виньетка, fade, bin-слои | panda3d.direct | M1 |
+| `core/ui/branding.py` | брендинг меню из JSON + безопасный дефолт | json | M1 |
+| `core/ui/story.py` | субтитры катсцен и диалоговая плашка NPC | panda3d.direct | M1 |
+| `core/ui/hud.py` | стеклянный HUD: часы, «МИНУТЫ N/12», деления, подсказка; скрытие в диалогах/катсценах/победе | panda3d.direct | M1 |
+| `core/render/snow.py` | процедурный снегопад (GeomPoints + point-спрайты) | panda3d | M1 |
+| `core/render/sky.py` | небо-сфера: градиент, круглые звёзды-квады, луна, бесшовная аврора; кеш текстуры | panda3d | M1 |
 | `core/debug/overlay.py` | оверлей с метриками | panda3d | M0 |
 | `core/settings/config.py` | TOML-конфиг приложения | — | M0 |
 | `core/tuning/store.py` | YAML-тюнинг + hot reload | — | M0 |
 | `modes/platformer/movement.py` | **чистая** математика движения | math | M0 |
 | `modes/platformer/player.py` | адаптер: движение → физика → визуал + риг | core | M1 |
 | `modes/platformer/level.py` | загрузка/сборка/разрушение уровня | core | M0 |
-| `modes/platformer/states.py` | меню, игра, пауза | core, player, level | M0 |
+| `modes/platformer/village.py` | избы, жители, диалоги, часовая башня, гирлянды | core | M1 |
+| `modes/platformer/story.py` | загрузка/валидация `story.json` | json | M1 |
+| `modes/platformer/cutscene.py` | катсцены: планы камеры, субтитры, пропуск | core | M1 |
+| `modes/platformer/states.py` | игра, пауза, победа, диалоги, возврат в меню | core, player, level | M0 |
+| `modes/platformer/menu.py` | интро, меню, справка, переходы | core/ui | M1 |
+| `modes/platformer/menu_scene.py` | диорама меню, свет, снег, камера-облёт | core/render | M1 |
 | `modes/mode.py` | контракт `GameMode` + реестр | — | M0 |
 | `core/save/*` | сохранения, миграции | — | M1 |
 | `core/audio/*` | эффекты и будущая музыка | panda3d | M1 |
@@ -178,6 +187,31 @@ Panda3D task (каждый кадр)
 Цена: движущиеся платформы надо обрабатывать вручную (перенос скорости).
 Это заложено в M1 отдельным модулем.
 
+### 6.3. Презентационный слой: меню и интро
+
+Меню — не набор глобальных виджетов, а два обычных состояния:
+
+- `DeveloperIntroState` показывает студию и название, умеет пропускаться;
+- `MainMenuState` владеет панелью, кнопками, фокусом и модальными окнами.
+
+Фон (`MenuBackdrop`) **не является** `Level`: у него нет Bullet-коллайдеров,
+часиков-собирашек и игровых событий. Это отдельная сцена из тех же моделей,
+со своей камерой и анимацией. Такое разделение даёт быстрый вход в меню и
+не смешивает композицию кадра с геймплейными правилами.
+
+Сюжетные катсцены двигают мировой узел `base.camera`, а не дочерний
+`base.cam`: только тогда небо и сцена следуют за планом из `story.json`.
+
+2D-слой живёт в `core/ui/theme.py` (процедурные текстуры, `FadeOverlay`,
+явные bin-номера) и `core/ui/branding.py` (JSON с названием, студией, версией).
+`modes` знает про эти модули, `core` — нет. Полное обоснование и эскиз
+композиции: [UI.md](UI.md).
+
+Паттерны, которые здесь работают: **State** (интро/меню/пауза),
+**Facade/Composite** (`MenuBackdrop` и `MainMenuState`), **Factory**
+(процедурные текстуры), **Data-driven config** (`branding.json`),
+**Explicit render order** (bin-номера вместо случайного порядка DirectGUI).
+
 ---
 
 ## 7. Ключевые контракты
@@ -193,7 +227,16 @@ class GameMode(Protocol):
         """Регистрирует биндинги, тюнинг, ресурсы. Вызывается один раз при старте."""
 
     def create_initial_state(self, services: Services) -> AppState:
-        """Стартовое состояние режима (меню или сразу уровень)."""
+        """Стартовое состояние режима (интро/меню или сразу уровень)."""
+
+    def create_menu_state(self, services: Services) -> AppState:
+        """Меню без интро — возврат из паузы."""
+
+    def create_intro_state(self, services: Services) -> AppState:
+        """Интро разработчика для запуска."""
+
+    def create_play_state(self, services: Services) -> AppState:
+        """Сразу игра для отладки и тестов."""
 
     def content_roots(self) -> list[Path]:
         """Папки с контентом режима (уровни, локализация, звук)."""
@@ -237,6 +280,8 @@ class InputSnapshot:
 ```python
 @dataclass(frozen=True)
 class SnowflakeCollected:
+    """Событие сбора минутных часиков (имя сохранено для совместимости)."""
+
     amount: int
     position: Vec3
 ```
@@ -266,9 +311,13 @@ class SnowflakeCollected:
 ```
 content/
 ├─ tuning/platformer.yaml    # числа геймплея, hot reload в dev
-├─ levels/graybox.json       # расстановка объектов (boxes, snowflakes, props)
+├─ levels/graybox.json       # расстановка объектов (boxes, snowflakes — часики-минуты, props)
+├─ story/story.json          # планы и реплики заставок
+├─ ui/branding.json          # название, студия, версия меню
 ├─ models/                   # конвертированные .bam + текстуры (в git)
-└─ l10n/ru.json, en.json     # строки (M1)
+├─ fonts/                    # PT Sans + OFL
+├─ ui/kenney/                # текстуры кнопок и иконок + CC0
+└─ audio/                    # короткие .ogg (в git)
 ```
 
 Правила:
@@ -360,6 +409,19 @@ idle/air-позы; количество шагов и амплитуда зав�
 Правила: не строить строки в кадре, не создавать `Vec3` в цикле по объектам
 (только для игрока — допустимо), статику батчить `FlattenStrong`, звук — пул.
 
+**Предзагрузка и кеш.** Переходы между меню, игрой и катсценами не должны
+подгружать тяжёлые ресурсы прямо в кадре. Поэтому:
+- процедурная текстура неба считается один раз и живёт как общий `Texture`
+  (`core/render/sky.py`), математика градиента/авроры вынесена из циклов,
+  волны авроры кратны периоду по U (бесшовно), звёзды — текстурированные
+  квады, а снег — point-спрайты с общей мягкой круглой текстурой;
+- нормализованные модели кешируются как шаблоны по
+  `(path, target_height, target_extent)` (`core/render/models.py`), а
+  экземпляры получаются через `copy_to` — так же безопасно, как отдельный
+  `load_model`, но без повторного разбора BAM;
+- примитивы коробок/сфер/blob-теней и текстура ореола кешируются в
+  `core/render/graybox.py`; регрессия шва текстуры неба — `tests/test_sky.py`.
+
 ---
 
 ## 14. Соглашения
@@ -431,6 +493,6 @@ StateMachine ──push/pop/replace──► AppState
 - [ ] Прыжок, двойной прыжок, coyote-time, jump buffer, переменная высота.
 - [ ] Камера следует с пружиной, в покое сама встаёт за спину, зум колесом, не уходит под пол.
 - [ ] Серый бокс с 8+ испытаниями (ступени, пропасть, узкий мост, стена).
-- [ ] Снежинки собираются, счётчик в HUD, событие в шине.
+- [ ] Часики собираются, счётчик в HUD, событие в шине.
 - [ ] `pytest` зелёный, включая headless-смоук.
 - [ ] Ни одного `import panda3d` в `modes/platformer/movement.py`.

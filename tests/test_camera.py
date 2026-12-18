@@ -1,4 +1,4 @@
-"""Тесты камеры: доворот за спину и кратчайшая дуга."""
+"""Тесты камеры от третьего лица: вид со спины, доворот и кратчайшая дуга."""
 
 from __future__ import annotations
 
@@ -10,13 +10,26 @@ from snowfall.core.math.vec3 import Vec3
 DT = 1.0 / 60.0
 
 
-def test_camera_starts_behind_the_player() -> None:
+def test_back_view_camera_is_low_and_centered() -> None:
     camera = FollowCamera(None)
-    eye = camera.desired_eye(Vec3(0.0, 0.0, 0.0))
+    target = Vec3(0.0, 0.0, 1.0)
+    eye = camera.desired_eye(target)
 
-    assert eye.x == pytest.approx(0.0)
-    assert eye.y < -1.0
-    assert eye.z > 0.0
+    assert camera.config.front_view is False
+    assert eye.x == pytest.approx(camera.config.shoulder_offset)
+    # Камера позади героя (yaw=0 — взгляд в +Y, «назад» — это -Y).
+    assert eye.y < -3.0
+    # Вид со спины, но на уровне глаз: почти без верхнего ракурса.
+    assert camera.config.pitch <= 8.0
+    assert abs(eye.z - (target.z + camera.config.look_height)) < 0.35
+    # Широкий, но не рыбий глаз: 62° было тесновато для площади и крыш.
+    assert 68.0 <= camera.config.fov <= 78.0
+
+
+def test_front_view_can_be_enabled_from_tuning() -> None:
+    config = CameraConfig.from_mapping({"front_view": True})
+    assert config.front_view is True
+    assert CameraConfig().front_view is False
 
 
 def test_follow_converges_to_heading_and_uses_short_arc() -> None:
