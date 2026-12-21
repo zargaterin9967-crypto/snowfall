@@ -79,7 +79,7 @@
 | Кнопки меню и модальных окон | процедурные стеклянные текстуры `theme.button_texture()` / `button_textures()` (normal/hover/pressed) |
 | `tree-snow-a/b/c`, `tree-decorated-snow` | ёлки уровня и цель |
 | `present-a/b-*`, `sled`, `reindeer`, `lantern`, `cabin-fence`, `rocks-*`, `snow-*` | декор «Снежного двора» |
-| `character-c`, `character-f` (Blocky Characters) | жители деревни — Марта, Гриша, Полина |
+| `character-e`, `character-c`, `character-f` (Blocky Characters) | жители деревни — Марта, Гриша, Полина |
 | `candy-cane-red`, `lantern`, `lights-colored`, `snowman-hat` | украшения деревни, гирлянды и фонари |
 | Минутные часики | процедурная геометрия `core/render/graybox.py::make_clock_pickup` (без внешнего файла): золотой обод, ледяной циферблат, метки, стрелки, заводная головка |
 | `footstep_snow_000…004` (Impact Sounds) | шаги по снегу → `content/audio/step-*.ogg` |
