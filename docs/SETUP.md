@@ -13,7 +13,7 @@
 | Движок | Panda3D 1.10.16 (Python-биндинги) |
 | Python | 3.13.x (поддерживается 3.11–3.14, под 3.15 колёс Panda3D нет) |
 | ОС | Windows 10/11 x64, OpenGL 3.3+, свежие драйверы GPU |
-| Состояние | релизный прототип: меню, интро, сюжетная кампания из 4 уровней (12 минут), заставки, цели/задачи, живые жители, 89 тестов, `ruff` чисто |
+| Состояние | релизный прототип: меню, интро, сюжетная кампания из 4 уровней (12 минут), заставки, цели/задачи, живые жители, интерактивные объекты, мини-игра на санях, процедурный эмбиент, 105 тестов, `ruff` чисто |
 
 Репозиторий **публичный**: клонировать и просматривать его может любой, а
 для push нужен доступ к GitHub (логин + PAT/credential manager или
@@ -82,7 +82,7 @@ py -3.13 -m venv .venv
 ## 4. Проверка, что всё встало
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q            # 89 passed
+.\.venv\Scripts\python.exe -m pytest -q            # 105 passed
 .\.venv\Scripts\python.exe -m ruff check .         # All checks passed
 .\.venv\Scripts\python.exe tools\run_headless.py   # смоук без окна
 .\.venv\Scripts\python.exe tools\jump_check.py     # прыжок через путь меню → игра
@@ -161,18 +161,20 @@ py -3.13 -m venv .venv
 |---|---|
 | `content/tuning/platformer.yaml` | движение (`run_speed`, `crouch_speed`), камера (`camera.fov: 88`, дистанция 7.0, зум до 9.2), биндинги (включая `crouch: [shift, lshift, rshift]`), модель персонажа (`player.model/height/yaw/accessories`), поведение жителей (`npcs`: скорость прогулки, паузы, занятия, радиусы и длительность приветствия) |
 | `content/levels/campaign.json` | манифест кампании: порядок `{id, file}` четырёх уровней (всего 12 минут) |
-| `content/levels/*.json` | уровни: боксы `pos/size/color/grid`, часики-минуты в `snowflakes` (`pos/value`, 3 на уровень), `objective`, `tasks` (`collect`/`talk`/`reach`, `required`), декор `props`; `graybox.json` — полигон для тестов загрузчика |
+| `content/levels/*.json` | уровни: боксы `pos/size/color/grid`, часики-минуты в `snowflakes` (`pos/value`, 3 на уровень), `objective`, `tasks` (`collect`/`talk`/`reach`/`interact`/`ride`, `required`), декор `props`; `graybox.json` — полигон для тестов загрузчика |
 | `content/story/story.json` | планы и реплики открывающей и финальной заставок |
 | `content/ui/branding.json` | название, подзаголовок, студия, версия, сайт и копирайт меню |
 | `snowfall/core/ui/theme.py` | цвета, процедурные панели, стеклянные кнопки (normal/hover/pressed), стеклянный HUD, иконка часов, снежинка-логотип, виньетка, `FadeOverlay`, bin-слои |
 | `snowfall/core/ui/hud.py` | стеклянный HUD: часы, «МИНУТЫ N/12», 12 делений, подсказка + карточка целей и задач справа (`set_objectives`) |
 | `snowfall/modes/platformer/campaign.py` | загрузка и валидация `campaign.json` (уникальные id, безопасные имена, совпадение id со спецификацией) |
-| `snowfall/modes/platformer/level.py` | задачи уровня `TaskSpec` (`collect`/`talk`/`reach`), сюжетные минуты и текст часов, `complete` |
+| `snowfall/modes/platformer/level.py` | задачи уровня `TaskSpec` (`collect`/`talk`/`reach`/`interact`/`ride`), интерактивные пропсы, сюжетные минуты и текст часов, `complete` |
+| `snowfall/modes/platformer/sled.py` | чистая мини-игра «Сани»: петля Катмулла — Рома, руление `A/D`, огоньки, финиш |
+| `snowfall/core/ui/toast.py` | нижний тост: «Задание выполнено — …» и шуточные реакции объектов |
 | `snowfall/core/ui/story.py` | субтитры катсцен (полосы, плашка, «пропустить») и диалоговая плашка NPC |
 | `snowfall/modes/platformer/menu.py` | интро, меню, модальные окна, переходы |
 | `snowfall/modes/platformer/menu_scene.py` | композиция диорамы, три плана камеры, снег и свет меню |
 | `snowfall/modes/platformer/npc.py` | чистое поведение жителей: маршрут, паузы, занятия по профессии, приветствие, диалог, взгляд; детерминированный RNG по ключу |
-| `snowfall/modes/platformer/village.py` | избы, жители (мозг + риг + тень), диалоги, часовая башня, провисающие гирлянды |
+| `snowfall/modes/platformer/village.py` | избы с гирляндами на свесах, жители (мозг + риг + тень), диалоги, часовая башня, иллюминация |
 | `snowfall/modes/platformer/story.py` | загрузка и валидация `story.json` |
 | `snowfall/modes/platformer/cutscene.py` | катсцены: камера (`base.camera`), субтитры, пропуск, переход в меню |
 | `snowfall/core/render/materials.py` | палитра. **Правило:** в `PALETTE` цвета задаются как sRGB, `color()` переводит их в линейные — окно работает с `framebuffer-srgb true` |
@@ -185,8 +187,8 @@ py -3.13 -m venv .venv
 | `snowfall/core/render/graybox.py` | боксы, аксессуары героя, blob-тень, процедурные часики-минута (`make_clock_pickup`); кеш примитивов |
 | `snowfall/core/render/rig.py` | процедурная анимация: суставы `leg-*`, `arm-*`, `torso`, `head`; idle/walk/air, присед, жесты (`wave`/`talk`/`look`/`tilt`) и занятия жителей (`knead`/`tinker`/`sort`) |
 | `snowfall/core/render/footsteps.py` | пул снежных пылинок из-под ног |
-| `snowfall/core/audio/sfx.py` | звуки через `loader.loadSfx`, безопасный фолбэк без аудио |
-| `content/audio/` | `step-0…4.ogg`, `collect.ogg`, `win.ogg` (CC0 Kenney) |
+| `snowfall/core/audio/sfx.py` | звуки через `loader.loadSfx`, зацикленный эмбиент (`play_loop`/`stop_loop`), безопасный фолбэк без аудио |
+| `content/audio/` | `step-0…4.ogg`, `collect.ogg`, `win.ogg` (CC0 Kenney), `ambient.wav` (процедурный вальс, `tools/gen_ambient.py`) |
 
 Смена скина персонажа — одна строка в `platformer.yaml`:
 
@@ -271,8 +273,11 @@ modes/platformer  →  core  →  panda3d
   не дают интерфейсу конфликтовать с игрой;
 - исправлен ввод: меню больше не отбирает `Space`, добавлена регрессия
   `tests/test_jump_input.py`; победа проверяется `tools/win_check.py`;
-- 89 тестов, включая `tests/test_campaign.py` (манифест, 4 уровня, 12 минут,
-  задачи `collect`/`talk`/`reach`, сюжетные часы), `tests/test_rig.py`
+- 105 тестов, включая `tests/test_campaign.py` (манифест, 4 уровня, 12 минут,
+  задачи `collect`/`talk`/`reach`/`interact`/`ride`, сюжетные часы),
+  `tests/test_extras.py` (сани и огоньки, руление, интерактивные пропсы и
+  тост, обязательные/необязательные задачи, зацикленный `ambient.wav`),
+  `tests/test_rig.py`
   (позы суставов, присед, жесты и занятия), `tests/test_npc.py` (маршрут
   жителя в границах, детерминированность, приветствие с кулдауном и
   перевзводом, диалог, занятие по профессии, взгляд),
@@ -290,13 +295,14 @@ modes/platformer  →  core  →  panda3d
 
 ## 10. Что дальше (backlog)
 
-1. Подтвердить скин героя (или выбрать другой `character-*` и пересобрать
-   `tools/hero_shot.py`).
+1. Дополнительные эмоции и анимации героя (радость на финише, испуг при
+   падении) и выбор скина из меню.
 2. Полировка анимации: переходы idle ↔ walk, ускорение цикла под скорость,
    колени/локти (сейчас суставов ровно столько, сколько в модели).
 3. Враги/препятствия, чекпоинты, движущиеся платформы; финиш-ёлка как
    альтернатива сбору всех часиков.
-4. Звук: фоновая музыка, миксер громкости, звук меню (эффекты уже есть).
+4. Звук: микшер громкости и настройки звука в меню (эффекты, эмбиент и
+   генератор уже есть).
 5. Настройки графики/звука и выбор скина в меню.
 6. Симулятор (отдельный режим после сюжетной кампании) — по согласованию
    с командой, в текущую сборку не входит.

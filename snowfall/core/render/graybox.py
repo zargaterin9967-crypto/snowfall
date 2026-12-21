@@ -97,27 +97,11 @@ def make_sphere(
 
 
 def make_player_visual(loader: Any) -> NodePath:
-    """Снеговик Тик. Локальный ноль — центр капсулы, +Y — вперёд."""
-    root = NodePath("player-visual")
-    body = make_sphere(loader, 0.52, "snow", "tick-body")
-    body.set_pos(0, 0, -0.38)
-    body.reparent_to(root)
-    head = make_sphere(loader, 0.34, "snow", "tick-head")
-    head.set_pos(0, 0, 0.46)
-    head.reparent_to(root)
-    nose = make_box(loader, Vec3(0.09, 0.24, 0.09), "gold", "tick-nose")
-    nose.set_pos(0, 0.29, 0.48)
-    nose.reparent_to(root)
-    hat = make_box(loader, Vec3(0.44, 0.44, 0.12), "candy", "tick-hat")
-    hat.set_pos(0, 0, 0.79)
-    hat.reparent_to(root)
-    pom = make_sphere(loader, 0.1, "candy", "tick-pom")
-    pom.set_pos(0, 0, 0.88)
-    pom.reparent_to(root)
-    scarf = make_box(loader, Vec3(0.62, 0.62, 0.11), "pine", "tick-scarf")
-    scarf.set_pos(0, 0, 0.24)
-    scarf.reparent_to(root)
-    return root
+    """Снеговик Тик (процедурная модель, корень на уровне ступней)."""
+    # Локальный импорт: снеговик сам собирается из make_box/make_sphere.
+    from snowfall.core.render.snowman import make_snowman
+
+    return make_snowman(loader)
 
 
 def _clock_face(

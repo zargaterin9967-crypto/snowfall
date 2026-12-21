@@ -20,26 +20,30 @@ from snowfall.core.events.bus import (
     SnowflakeCollected,
 )
 from snowfall.core.math.vec3 import Vec3
+from snowfall.core.render.graybox import make_glow, make_sphere
 from snowfall.core.render.sky import follow_sky, make_sky
 from snowfall.core.render.snow import Snowfall
 from snowfall.core.ui import theme
 from snowfall.core.ui.hud import Hud
 from snowfall.core.ui.story import StoryOverlay
+from snowfall.core.ui.toast import Toast
 from snowfall.modes.platformer.campaign import Campaign, load_campaign
 from snowfall.modes.platformer.cutscene import StoryCutsceneState
-from snowfall.modes.platformer.level import Level, load_level
+from snowfall.modes.platformer.level import Interactable, Level, load_level
 from snowfall.modes.platformer.menu import MainMenuState
 from snowfall.modes.platformer.movement import MoveCommand, MoveConfig
 from snowfall.modes.platformer.player import Player, PlayerSkin
+from snowfall.modes.platformer.sled import SledRun
 from snowfall.modes.platformer.village import Npc
 
 __all__ = ["MainMenuState", "PlayState", "PauseState"]
 
 _FALL_LIMIT_Z = -12.0
 _HINT = (
-    "WASD — движение · Space — прыжок ×2 · Shift — присед · "
-    "E — диалог · Esc — пауза"
+    "WASD — бег · Space — прыжок ×2 · Shift — присед · "
+    "E — диалог / объект · Esc — пауза"
 )
+_RIDE_HINT = "A / D — рулить · Space — бубенцы · Esc — сойти с саней"
 
 
 class PlayState(AppState):
@@ -75,6 +79,7 @@ class PlayState(AppState):
         self.dialogue_camera: DialogueCamera | None = None
         self.hud: Hud | None = None
         self.story: StoryOverlay | None = None
+        self.toast: Toast | None = None
         self.sky: object | None = None
         self.snow: Snowfall | None = None
         self.sfx: Sfx | None = None
@@ -85,6 +90,12 @@ class PlayState(AppState):
         self._dialogue_npc: Npc | None = None
         self._dialogue_line = 0
         self._nearby_npc: Npc | None = None
+        self._nearby_interactable: Interactable | None = None
+        # Мини-игра на санях: заезд по петле двора за огоньками.
+        self._sled: SledRun | None = None
+        self._sled_dock: Vec3 | None = None
+        self._sled_markers: list[tuple[Any, Any]] = []
+        self._dialogue_toast: str | None = None
         # Сколько секунд игрок стоит без ввода: камера ждёт и затем мягко
         # доворачивается за спину, не мешая движению боком (A/D).
         self._idle_time = 0.0
@@ -141,12 +152,23 @@ class PlayState(AppState):
             self.services.font_bold,
         )
         self.story = StoryOverlay(self.services, cinematic=False)
+        self.toast = Toast(
+            self.base,
+            self.services.font,
+            self.services.font_bold,
+        )
         self.sky = make_sky(self.services.loader, self.base.camera)
         self.snow = Snowfall().attach(self.services.render)
         self.sfx = Sfx(self.base, self.services.config.content_dir / "audio")
+        self.sfx.play_loop("ambient", volume=0.16)
         self._dialogue_npc = None
         self._dialogue_line = 0
         self._nearby_npc = None
+        self._nearby_interactable = None
+        self._sled = None
+        self._sled_dock = None
+        self._sled_markers = []
+        self._dialogue_toast = None
         self.services.events.subscribe(Footstep, self._on_footstep)
         self.services.events.subscribe(Jumped, self._on_jumped)
         self.services.events.subscribe(Landed, self._on_landed)
@@ -175,6 +197,8 @@ class PlayState(AppState):
         if self.story is not None:
             self.story.set_prompt(None)
             self.story.hide()
+        if self.toast is not None:
+            self.toast.set_visible(False)
 
     def resume(self) -> None:
         self.services.actions.clear()
@@ -187,6 +211,10 @@ class PlayState(AppState):
             # На экране победы HUD скрыт: после паузы не показываем его поверх
             # модальной плашки.
             self.hud.set_visible(not self._won)
+        if self.toast is not None:
+            self.toast.set_visible(
+                self._dialogue_npc is None and not self._won and self.toast.active
+            )
         # Катсцена или пауза могли увести камеру — возвращаем её на место.
         if self.camera is not None and self.player is not None:
             self.camera.snap(self.player.position)
@@ -199,7 +227,11 @@ class PlayState(AppState):
             text.destroy()
         self._win_texts.clear()
         self._dialogue_npc = None
+        self._dialogue_toast = None
         self._nearby_npc = None
+        self._nearby_interactable = None
+        self._clear_sled_markers()
+        self._sled = None
         self.services.events.unsubscribe(Footstep, self._on_footstep)
         self.services.events.unsubscribe(Jumped, self._on_jumped)
         self.services.events.unsubscribe(Landed, self._on_landed)
@@ -215,6 +247,9 @@ class PlayState(AppState):
         if self.story is not None:
             self.story.destroy()
             self.story = None
+        if self.toast is not None:
+            self.toast.destroy()
+            self.toast = None
         if self.hud is not None:
             self.hud.destroy()
             self.hud = None
@@ -243,6 +278,10 @@ class PlayState(AppState):
                 self._advance_dialogue()
             return
 
+        if self._sled is not None:
+            self._fixed_update_sled(dt)
+            return
+
         interact_pressed = actions.take_pressed("interact")
         self.player.tick(dt, self._command())
         self.services.physics.step(dt)
@@ -260,9 +299,14 @@ class PlayState(AppState):
             npc = self.level.nearest_npc(self.player.position)
             if npc is not None:
                 self._start_dialogue(npc)
+            else:
+                item = self.level.nearest_interactable(self.player.position)
+                if item is not None:
+                    self._interact(item)
 
         if (
             self._dialogue_npc is None
+            and self._sled is None
             and not self._won
             and self.level.complete
         ):
@@ -279,6 +323,9 @@ class PlayState(AppState):
         if not self._won:
             self.elapsed += dt
 
+        if self.toast is not None and self._dialogue_npc is None and not self._won:
+            self.toast.update(dt)
+
         if (
             self._dialogue_npc is not None
             and self.dialogue_camera is not None
@@ -290,6 +337,11 @@ class PlayState(AppState):
                 self._dialogue_npc.pos,
                 facing=self.player.facing,
             )
+        elif self._sled is not None:
+            # Камера мягко едет за санями, не замечая A/D-руления.
+            if self.camera is not None and self.player is not None:
+                self.camera.follow(self.player.facing, dt)
+                self.camera.update(self.player.position, dt)
         else:
             self._update_camera(dt)
         view_yaw = (
@@ -328,21 +380,33 @@ class PlayState(AppState):
             self._dialogue_npc,
             dialogue_side,
         )
+        if self._sled is not None:
+            self._animate_sled_markers()
         if self.snow is not None:
             self.snow.update(dt, self.player.position)
 
         if self._dialogue_npc is not None:
             hint = "E / Space — далее     Esc — закрыть"
             self._nearby_npc = None
+            self._nearby_interactable = None
+        elif self._sled is not None:
+            hint = _RIDE_HINT
+            self._nearby_npc = None
+            self._nearby_interactable = None
         elif self._won:
             hint = ""
             self._nearby_npc = None
+            self._nearby_interactable = None
         else:
             hint = _HINT
+            grounded = self.player.grounded
             self._nearby_npc = (
-                self.level.nearest_npc(self.player.position)
-                if self.player.grounded
-                else None
+                self.level.nearest_npc(self.player.position) if grounded else None
+            )
+            self._nearby_interactable = (
+                None
+                if self._nearby_npc is not None or not grounded
+                else self.level.nearest_interactable(self.player.position)
             )
 
         if self.story is not None:
@@ -350,9 +414,21 @@ class PlayState(AppState):
                 self.story.set_prompt(
                     f"E — поговорить: {self._nearby_npc.name} · {self._nearby_npc.role}"
                 )
+            elif (
+                self._dialogue_npc is None
+                and self._sled is None
+                and self._nearby_interactable is not None
+            ):
+                self.story.set_prompt(
+                    f"E — {self._nearby_interactable.label.lower()}"
+                )
             else:
                 self.story.set_prompt(None)
 
+        if self.toast is not None:
+            self.toast.set_visible(
+                self._dialogue_npc is None and not self._won and self.toast.active
+            )
         if self.hud is not None:
             # В диалоге и на экране победы HUD уступает место плашке.
             hud_visible = self._dialogue_npc is None and not self._won
@@ -408,6 +484,8 @@ class PlayState(AppState):
         if self.story is not None:
             self.story.set_prompt(None)
             self.story.hide()
+        if self.toast is not None:
+            self.toast.set_visible(False)
         base = self.base
         aspect = base.aspect2d
         dim = theme.FadeOverlay(
@@ -524,6 +602,150 @@ class PlayState(AppState):
             else:
                 item.hide()
 
+    # --- объекты на карте и мини-игра «Сани» --------------------------------
+
+    def _notify(self, text: str, *, duration: float = 3.0) -> None:
+        if self.toast is None or not text:
+            return
+        self.toast.set_visible(True)
+        self.toast.show(text, duration=duration)
+
+    def _interact(self, item: Interactable) -> None:
+        if self.level is None or self.player is None:
+            return
+        if item.target == "sled":
+            self._start_sled(item)
+            return
+        self.player.puffs.burst(Vec3(item.pos.x, item.pos.y, item.pos.z + 0.75))
+        if self.sfx is not None:
+            self.sfx.play("collect", volume=0.26, rate=1.5, jitter=0.06)
+        labels = self.level.mark_interacted(item.target)
+        if labels:
+            self._notify("Задание выполнено — " + " · ".join(labels), duration=3.4)
+        else:
+            self._notify(item.flavor, duration=3.0)
+
+    def _start_sled(self, item: Interactable) -> None:
+        if self.player is None or self.level is None or self._sled is not None:
+            return
+        self._sled = SledRun()
+        self._sled_dock = self.level.sled_dock or item.pos
+        self._nearby_npc = None
+        self._nearby_interactable = None
+        if self.story is not None:
+            self.story.set_prompt(None)
+        self._build_sled_markers()
+        self.player.snap_visual_facing(self._sled.heading)
+        if self.sfx is not None:
+            self.sfx.play("collect", volume=0.30, rate=1.45, jitter=0.04)
+
+    def _build_sled_markers(self) -> None:
+        self._clear_sled_markers()
+        run = self._sled
+        if run is None:
+            return
+        for index, pickup in enumerate(run.pickups):
+            solid = make_sphere(
+                self.services.loader,
+                0.16,
+                "gold",
+                f"sled-light-{index}",
+                emissive=True,
+            )
+            solid.set_pos(pickup.pos.x, pickup.pos.y, 1.05)
+            solid.reparent_to(self.services.render)
+            glow = make_glow(
+                self.base.cam,
+                size=0.85,
+                tint=(1.0, 0.82, 0.38),
+                name=f"sled-light-glow-{index}",
+            )
+            glow.set_pos(pickup.pos.x, pickup.pos.y, 1.05)
+            glow.reparent_to(self.services.render)
+            self._sled_markers.append((solid, glow))
+
+    def _clear_sled_markers(self) -> None:
+        for solid, glow in self._sled_markers:
+            for node in (solid, glow):
+                if not node.is_empty():
+                    node.remove_node()
+        self._sled_markers.clear()
+
+    def _animate_sled_markers(self) -> None:
+        run = self._sled
+        if run is None:
+            return
+        for index, (solid, glow) in enumerate(self._sled_markers):
+            pickup = run.pickups[index]
+            if pickup.collected:
+                continue
+            bob = math.sin(run.time * 4.0 + index * 0.9) * 0.12
+            solid.set_pos(pickup.pos.x, pickup.pos.y, 1.05 + bob)
+            solid.set_h(run.time * 120.0)
+            glow.set_pos(pickup.pos.x, pickup.pos.y, 1.05 + bob)
+
+    def _fixed_update_sled(self, dt: float) -> None:
+        run = self._sled
+        player = self.player
+        level = self.level
+        if run is None or player is None or level is None:
+            return
+        actions = self.services.actions
+        steer = actions.axis("left", "right")
+        bell = actions.take_pressed("jump")
+        collected = run.update(dt, steer)
+        center = Vec3(
+            run.pos.x, run.pos.y, player.body.half_height + 0.14
+        )
+        player.body.teleport(center)
+        player.prev = center
+        player.curr = center
+        player.state.grounded = True
+        player.state.crouching = False
+        player.state.velocity = run.velocity
+        player.state.facing = run.heading
+        level.mount_sled(run.pos, run.heading)
+
+        for index in collected:
+            pickup = run.pickups[index]
+            player.puffs.burst(Vec3(pickup.pos.x, pickup.pos.y, 1.0))
+            if self.sfx is not None:
+                self.sfx.play("collect", volume=0.34, rate=1.65, jitter=0.04)
+            if index < len(self._sled_markers):
+                solid, glow = self._sled_markers[index]
+                solid.hide()
+                glow.hide()
+        if bell and self.sfx is not None:
+            self.sfx.play("collect", volume=0.22, rate=2.0, jitter=0.06)
+
+        if run.finished:
+            self._finish_sled(completed=True)
+
+    def _finish_sled(self, *, completed: bool) -> None:
+        run = self._sled
+        if run is None or self.player is None or self.level is None:
+            return
+        dock = self._sled_dock or run.pos
+        self._sled = None
+        self._clear_sled_markers()
+        self.level.park_sled()
+        if completed:
+            labels = self.level.mark_ridden()
+            score = f"Огоньки: {run.collected}/{run.total}"
+            if labels:
+                text = f"Задание выполнено — {labels[0]} · {score}"
+            else:
+                text = f"Сани домчали до места! {score}"
+            self._notify(text, duration=3.6)
+        center = Vec3(
+            dock.x, dock.y, dock.z + self.player.body.half_height
+        )
+        self.player.respawn(center)
+        if self.camera is not None:
+            self.camera.snap(center)
+            self._snap_player_to_camera()
+        self._idle_time = 0.0
+
     # --- диалоги с жителями ------------------------------------------------
 
     def _start_dialogue(self, npc: Npc) -> None:
@@ -532,8 +754,14 @@ class PlayState(AppState):
         self._dialogue_npc = npc
         self._dialogue_line = 0
         self._nearby_npc = None
+        self._nearby_interactable = None
         if self.level is not None:
-            self.level.mark_talked(npc.key)
+            labels = self.level.mark_talked(npc.key)
+            if labels:
+                # Тост покажем после закрытия диалога, чтобы не спорить с плашкой.
+                self._dialogue_toast = "Задание выполнено — " + " · ".join(labels)
+        if self.toast is not None:
+            self.toast.set_visible(False)
         if self.hud is not None:
             self.hud.set_visible(False)
         self.story.set_prompt(None)
@@ -587,6 +815,10 @@ class PlayState(AppState):
             self.story.set_prompt(None)
         if self.hud is not None and not self._won:
             self.hud.set_visible(True)
+        pending = self._dialogue_toast
+        self._dialogue_toast = None
+        if pending and not self._won:
+            self._notify(pending, duration=3.4)
 
     def _advance(self) -> None:
         """Enter на экране победы: следующий уровень или финальная заставка."""
@@ -686,6 +918,9 @@ class PlayState(AppState):
     def _pause(self) -> None:
         if self._dialogue_npc is not None:
             self._close_dialogue()
+            return
+        if self._sled is not None:
+            self._finish_sled(completed=False)
             return
         self.services.machine.push(PauseState(self.services))
 

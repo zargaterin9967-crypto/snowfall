@@ -34,7 +34,11 @@
   "tasks": [
     { "id": "minutes", "kind": "collect", "label": "Собрать минуты у башни", "amount": 3 },
     { "id": "grisha", "kind": "talk", "label": "Поговорить с Гришей", "npc": "workshop", "required": false },
-    { "id": "tower_foot", "kind": "reach", "label": "Дойти до подножия башни", "pos": [0, 12.4, 3.9] }
+    { "id": "tower_foot", "kind": "reach", "label": "Дойти до подножия башни", "pos": [0, 12.4, 3.9] },
+    { "id": "grisha_lantern", "kind": "interact", "target": "lantern", "label": "Гриша: полюбоваться фонарями у башни", "required": false },
+    { "id": "polina_tree", "kind": "interact", "target": "tree", "label": "Полина: загадать желание у ёлки", "required": false },
+    { "id": "ride", "kind": "ride", "label": "Прокатиться на санях перед полуночью", "required": false },
+    { "id": "snow_pile", "kind": "interact", "target": "snow_pile", "label": "Плюхнуться в сугроб", "required": false }
   ],
   "props": [
     { "model": "tree-snow-a", "pos": [-14.0, -18.0, 0], "height": 3.0, "yaw": 10 },
@@ -54,6 +58,7 @@
     { "model": "present-a-cube", "pos": [3.0, -17.0, 0], "yaw": 20 },
     { "model": "present-b-cube", "pos": [5.7, -16.9, 0], "yaw": -15 },
     { "model": "present-a-round", "pos": [3.8, -18.1, 0], "yaw": 60 },
+    { "model": "sled", "pos": [-3.2, -18.5, 0], "yaw": 25, "scale": 1.35 },
 
     { "model": "lantern", "pos": [-2.0, -12.0, 0], "height": 1.25 },
     { "model": "lantern", "pos": [2.0, -9.0, 0], "height": 1.25 },

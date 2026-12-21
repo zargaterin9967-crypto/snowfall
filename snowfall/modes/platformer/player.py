@@ -28,6 +28,7 @@ from snowfall.core.render.graybox import (
 )
 from snowfall.core.render.models import ModelError, load_model
 from snowfall.core.render.rig import BlockyRig
+from snowfall.core.render.snowman import SnowmanRig
 from snowfall.core.settings.config import PROJECT_ROOT
 from snowfall.modes.platformer.movement import (
     MoveCommand,
@@ -44,6 +45,8 @@ _LOG = logging.getLogger(__name__)
 # поэтому это визуальный режим, а не проход под низкими препятствиями.
 _CROUCH_FALLBACK_DROP = 0.12
 _CROUCH_BLEND = 12.0
+# Имена скин-слотов, которые собираются процедурным снеговиком Тиком.
+_SNOWMAN_MODELS = frozenset({"snowman", "snowman-tick", "builtin:snowman", ""})
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +85,7 @@ class Player:
         self.services = services
         self.config = config
         self.skin = skin or PlayerSkin()
+        self.is_snowman = self.skin.model.strip().lower() in _SNOWMAN_MODELS
         self.body = CharacterBody(services.physics, spawn)
 
         self.visual = NodePath("player")
@@ -91,7 +95,16 @@ class Player:
 
         self.model = self._build_model(services, self.skin, self.body.half_height)
         self.model.reparent_to(self.pivot)
-        self.rig = BlockyRig.create(self.model) if self.skin.animation else None
+        self.rig = (
+            BlockyRig.create(self.model)
+            if self.skin.animation and not self.is_snowman
+            else None
+        )
+        self.snowman = (
+            SnowmanRig.create(self.model)
+            if self.skin.animation and self.is_snowman
+            else None
+        )
         self._attach_accessories(services)
 
         self.shadow = make_blob_shadow(services.loader)
@@ -206,6 +219,22 @@ class Player:
                 if step != self._last_step:
                     self._last_step = step
                     self._spawn_footstep(step)
+        elif self.snowman is not None:
+            # Снеговик сам катится-переваливается: риг двигает корпус, ветки,
+            # голову и шапку, а шаги отмечаем по фазе перевалки.
+            self.snowman.update(
+                dt,
+                speed_frac,
+                grounded,
+                velocity.z,
+                crouch=self._crouch,
+            )
+            target_bob = 0.0
+            if grounded and speed_frac > 0.15:
+                step = int(self.snowman.phase / math.pi)
+                if step != self._last_step:
+                    self._last_step = step
+                    self._spawn_footstep(step)
         else:
             if grounded and speed_frac > 0.05:
                 self._walk_phase += dt * (6.0 + 8.0 * speed_frac)
@@ -262,7 +291,7 @@ class Player:
 
     def _attach_accessories(self, services: Services) -> None:
         """Шапка едет за головой, шарф — за торсом, вместе с анимацией."""
-        if not self.skin.accessories or self.rig is None:
+        if self.is_snowman or not self.skin.accessories or self.rig is None:
             return
         hat = make_hero_hat(services.loader, self.skin.height)
         hat.reparent_to(self.model)
@@ -306,6 +335,8 @@ class Player:
         if self.rig is not None:
             self.rig.phase = 0.0
             self.rig.pose(phase=0.0, speed_frac=0.0, grounded=True)
+        if self.snowman is not None:
+            self.snowman.reset()
         self._sync_visual(spawn)
 
     def destroy(self) -> None:
@@ -331,15 +362,14 @@ class Player:
 
     @staticmethod
     def _build_model(services: Services, skin: PlayerSkin, half_height: float) -> NodePath:
+        model_name = skin.model.strip().lower()
+        if model_name in _SNOWMAN_MODELS:
+            return make_player_visual(services.loader)
         path = PROJECT_ROOT / skin.model
         try:
             model = load_model(services.loader, path, target_height=skin.height)
             model.set_h(skin.yaw)
             return model
         except ModelError as exc:
-            _LOG.warning("%s — использую запасного снеговика", exc)
-            fallback = make_player_visual(services.loader)
-            fallback.set_scale(0.92)
-            # Снеговик нарисован вокруг центра капсулы, а не от ступней.
-            fallback.set_z(half_height)
-            return fallback
+            _LOG.warning("%s — использую снеговика Тика", exc)
+            return make_player_visual(services.loader)

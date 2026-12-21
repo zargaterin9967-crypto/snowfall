@@ -15,3 +15,8 @@ assets/third_party/
 # Личные настройки
 config.toml
 *.log
+
+# Сборка PyInstaller
+build/
+dist/
+*.spec

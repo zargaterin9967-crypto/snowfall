@@ -478,6 +478,63 @@ class Village:
                 amplitude=0.04,
             )
 
+        # Праздничная гирлянда вдоль лобового свеса крыши: цветные лампочки
+        # на тёмном проводе + мягкие ореолы, чтобы дом читался и в сумерки.
+        garland_y = -half_depth - _ROOF_OVERHANG * 0.58
+        garland_z = _HOUSE_HEIGHT - 0.16
+        bulb_colors = ("santa", "gold", "frost", "pine", "candy")
+        bulb_tints = (
+            (1.0, 0.36, 0.26),
+            (1.0, 0.82, 0.36),
+            (0.72, 0.92, 1.0),
+            (0.42, 0.95, 0.62),
+            (1.0, 0.46, 0.82),
+        )
+        bulb_count = 11
+        span_x = _HOUSE_WIDTH * 0.46
+        wire_segs = LineSegs(f"{layout.key}-garland-wire")
+        wire_segs.set_color(0.16, 0.22, 0.32, 0.95)
+        wire_segs.set_thickness(1.4)
+        samples = 24
+        for sample in range(samples + 1):
+            t = sample / samples
+            x = -span_x + 2.0 * span_x * t
+            sag = math.sin(math.pi * t) * 0.22 * tall
+            point = (x, garland_y, garland_z - sag)
+            if sample == 0:
+                wire_segs.move_to(*point)
+            else:
+                wire_segs.draw_to(*point)
+        wire = NodePath(wire_segs.create())
+        wire.set_light_off(1)
+        wire.set_depth_write(False)
+        wire.set_bin("transparent", 35)
+        wire.reparent_to(house)
+        for index in range(bulb_count):
+            t = (index + 0.5) / bulb_count
+            x = -span_x + 2.0 * span_x * t
+            sag = math.sin(math.pi * t) * 0.22 * tall
+            color_index = (index + len(layout.key)) % len(bulb_colors)
+            bulb = make_sphere(
+                self.services.loader,
+                0.075,
+                bulb_colors[color_index],
+                f"{layout.key}-garland-bulb-{index}",
+                emissive=True,
+            )
+            bulb.set_pos(x, garland_y - 0.04, garland_z - sag - 0.04)
+            bulb.reparent_to(house)
+            self._add_glow(
+                (x, garland_y - 0.10, garland_z - sag - 0.05),
+                size=0.42,
+                tint=bulb_tints[color_index],
+                name=f"{layout.key}-garland-glow-{index}",
+                parent=house,
+                phase=index * 0.6,
+                speed=2.4,
+                amplitude=0.13,
+            )
+
         # Труба, снежная шапка и дым.
         chimney_x, chimney_y = 1.65 * span, 0.9 * span
         self._box(

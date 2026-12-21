@@ -29,6 +29,7 @@ __all__ = [
     "SnowflakeSpec",
     "PropSpec",
     "TaskSpec",
+    "Interactable",
     "LevelSpec",
     "load_level",
     "Level",
@@ -38,8 +39,11 @@ _LOG = logging.getLogger(__name__)
 
 SUPPORTED_VERSION = 1
 PICKUP_RADIUS = 0.9
+_INTERACT_RADIUS = 2.0
+_INTERACT_HEIGHT = 1.5
 _CLOCK_RADIUS = 0.38
 _CLOCK_BOB = 0.09
+_SLED_RIDE_SCALE = 1.25
 _CLOCK_SWAY = 0.025
 _CLOCK_SPIN = 34.0  # градусов в секунду: часики не мелькают, а показывают лицо
 _CLOCK_PULSE = 0.04
@@ -74,16 +78,29 @@ class PropSpec:
 
 @dataclass(frozen=True, slots=True)
 class TaskSpec:
-    """Задача уровня: собрать минуты, поговорить с жителем или дойти до места."""
+    """Задача уровня: собрать минуты, поговорить, дойти, взаимодействовать, прокатиться."""
 
     id: str
-    kind: str  # "collect" | "talk" | "reach"
+    kind: str  # "collect" | "talk" | "reach" | "interact" | "ride"
     label: str
     amount: int = 1
     npc: str = ""
     pos: Vec3 | None = None
     radius: float = 1.8
     required: bool = True
+    target: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Interactable:
+    """Объект на карте, с которым можно взаимодействовать по E."""
+
+    key: int
+    target: str
+    label: str
+    flavor: str
+    pos: Vec3
+    model: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,10 +206,10 @@ def load_level(path: Path) -> LevelSpec:
             raise LevelError(f"{where}.id: задача {task_id!r} уже есть")
         seen_task_ids.add(task_id)
         kind = str(raw_task.get("kind", "")).strip()
-        if kind not in ("collect", "talk", "reach"):
+        if kind not in ("collect", "talk", "reach", "interact", "ride"):
             raise LevelError(
                 f"{where}.kind: неизвестный тип {kind!r}; "
-                "доступны collect, talk, reach"
+                "доступны collect, talk, reach, interact, ride"
             )
         label = str(raw_task.get("label", "")).strip()
         if not label:
@@ -231,6 +248,23 @@ def load_level(path: Path) -> LevelSpec:
                     npc=npc,
                     required=required,
                 )
+            )
+        elif kind == "interact":
+            target = str(raw_task.get("target", "")).strip()
+            if not target:
+                raise LevelError(f"{where}.target: не указан объект взаимодействия")
+            tasks.append(
+                TaskSpec(
+                    id=task_id,
+                    kind=kind,
+                    label=label,
+                    target=target,
+                    required=required,
+                )
+            )
+        elif kind == "ride":
+            tasks.append(
+                TaskSpec(id=task_id, kind=kind, label=label, required=required)
             )
         else:
             if "pos" not in raw_task:
@@ -295,6 +329,59 @@ class _ClockPickup:
     taken: bool = False
 
 
+# (префикс модели, target для задач, подпись действия, шуточная реакция).
+_INTERACTIBLE_RULES: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "sled",
+        "sled",
+        "Прокатиться на санях",
+        "Сани скрипнули полозьями — пора прокатиться!",
+    ),
+    (
+        "present",
+        "present",
+        "Заглянуть в подарок",
+        "Внутри — пряник с корицей и записка: «С Новым годом, Тик!»",
+    ),
+    (
+        "tree-decorated",
+        "tree",
+        "Загадать желание у ёлки",
+        "Тик загадал желание — огоньки на ёлке радостно мигнули.",
+    ),
+    (
+        "lantern",
+        "lantern",
+        "Полюбоваться фонарём",
+        "Фонарь засиял теплее, и снег вокруг стал золотым.",
+    ),
+    (
+        "snow-pile",
+        "snow_pile",
+        "Плюхнуться в сугроб",
+        "Пух! Снежный сугроб принял Тика в мягкие объятия.",
+    ),
+    (
+        "candy-cane",
+        "candy",
+        "Съесть леденец",
+        "Леденец хрустит и пахнет мятой — настроение праздничное!",
+    ),
+    (
+        "snowman-hat",
+        "snowman",
+        "Поправить шапку снеговику",
+        "Шапка снеговика сидит ровно — он будто подмигнул Тику.",
+    ),
+    (
+        "reindeer",
+        "reindeer",
+        "Погладить оленя",
+        "Олень благодарно фыркнул и тряхнул ветвистыми рогами.",
+    ),
+)
+
+
 class Level:
     def __init__(
         self,
@@ -311,12 +398,22 @@ class Level:
         self.collected = 0
         self._talked: set[str] = set()
         self._reached: set[str] = set()
+        self._interacted: set[str] = set()
+        self._ridden = False
+        self._last_player_pos = spec.spawn
         self._task_done: dict[str, bool] = {
             task.id: False for task in self.spec.tasks
         }
         self._visuals: list[NodePath] = []
         self._lights: list[NodePath] = []
         self._clocks: list[_ClockPickup] = []
+        self._interactables: list[Interactable] = []
+        self.sled_node: NodePath | None = None
+        self._sled_shadow: NodePath | None = None
+        self._sled_home = Vec3()
+        self._sled_home_yaw = 0.0
+        self._sled_home_scale = 1.0
+        self.sled_dock: Vec3 | None = None
         self._time = 0.0
         self.village: Village | None = None
 
@@ -364,20 +461,86 @@ class Level:
             for task in self.spec.tasks
         )
 
-    def mark_talked(self, npc_key: str) -> None:
-        if not npc_key:
+    def mount_sled(self, position: Vec3, heading: float) -> None:
+        """Поставить сани под Тика на время заезда."""
+        if self.sled_node is None:
             return
-        self._talked.add(npc_key)
-        for task in self.spec.tasks:
-            if task.kind == "talk" and task.npc == npc_key:
-                self._task_done[task.id] = True
+        self.sled_node.set_scale(self._sled_home_scale * _SLED_RIDE_SCALE)
+        self.sled_node.set_pos(position.x, position.y, position.z + 0.015)
+        self.sled_node.set_h(heading)
+        if self._sled_shadow is not None:
+            self._sled_shadow.set_pos(position.x, position.y, position.z + 0.012)
 
-    def _refresh_tasks(self, player_position: Vec3) -> None:
+    def park_sled(self) -> None:
+        """Вернуть сани на место у ёлки после заезда."""
+        if self.sled_node is None:
+            return
+        self.sled_node.set_scale(self._sled_home_scale)
+        self.sled_node.set_pos(
+            self._sled_home.x, self._sled_home.y, self._sled_home.z
+        )
+        self.sled_node.set_h(self._sled_home_yaw)
+        if self._sled_shadow is not None:
+            self._sled_shadow.set_pos(
+                self._sled_home.x, self._sled_home.y, self._sled_home.z + 0.012
+            )
+
+    def mark_talked(self, npc_key: str) -> tuple[str, ...]:
+        """Отметить разговор; вернуть подписи новых выполненных задач."""
+        if not npc_key:
+            return ()
+        self._talked.add(npc_key)
+        return self._refresh_tasks(self._last_player_pos)
+
+    @property
+    def interacted(self) -> frozenset[str]:
+        return frozenset(self._interacted)
+
+    @property
+    def ridden(self) -> bool:
+        return self._ridden
+
+    def mark_interacted(self, target: str) -> tuple[str, ...]:
+        """Отметить взаимодействие с объектом; вернуть подписи новых задач."""
+        if target:
+            self._interacted.add(target)
+        return self._refresh_tasks(self._last_player_pos)
+
+    def mark_ridden(self) -> tuple[str, ...]:
+        """Отметить завершённый заезд на санях; вернуть подписи новых задач."""
+        self._ridden = True
+        return self._refresh_tasks(self._last_player_pos)
+
+    def nearest_interactable(
+        self,
+        player_position: Vec3,
+        radius: float = _INTERACT_RADIUS,
+    ) -> Interactable | None:
+        best: Interactable | None = None
+        best_distance = radius
+        for item in self._interactables:
+            if abs((player_position.z - 0.9) - item.pos.z) > _INTERACT_HEIGHT:
+                continue
+            distance = math.hypot(
+                player_position.x - item.pos.x,
+                player_position.y - item.pos.y,
+            )
+            if distance <= best_distance:
+                best = item
+                best_distance = distance
+        return best
+
+    def _refresh_tasks(self, player_position: Vec3) -> tuple[str, ...]:
+        changed: list[str] = []
         for task in self.spec.tasks:
             if task.kind == "collect":
                 done = self.collected >= task.amount
             elif task.kind == "talk":
                 done = task.npc in self._talked
+            elif task.kind == "interact":
+                done = task.target in self._interacted
+            elif task.kind == "ride":
+                done = self._ridden
             else:
                 done = task.id in self._reached
                 if (
@@ -387,7 +550,10 @@ class Level:
                 ):
                     self._reached.add(task.id)
                     done = True
+            if done and not self._task_done.get(task.id, False):
+                changed.append(task.label)
             self._task_done[task.id] = done
+        return tuple(changed)
 
     def nearest_npc(self, player_pos: Vec3) -> Npc | None:
         if self.village is None:
@@ -451,7 +617,7 @@ class Level:
 
     def _build_props(self) -> None:
         models_dir = self.services.config.content_dir / "models" / "props"
-        for prop in self.spec.props:
+        for prop_index, prop in enumerate(self.spec.props):
             path = models_dir / f"{prop.model}.bam"
             try:
                 node = load_model(
@@ -468,6 +634,20 @@ class Level:
             node.reparent_to(self.services.render)
             self._visuals.append(node)
 
+            for prefix, target, label, flavor in _INTERACTIBLE_RULES:
+                if prop.model.startswith(prefix):
+                    self._interactables.append(
+                        Interactable(
+                            key=len(self._interactables),
+                            target=target,
+                            label=label,
+                            flavor=flavor,
+                            pos=prop.pos,
+                            model=prop.model,
+                        )
+                    )
+                    break
+
             # Мягкая контактная тень: без неё низкие пропсы «висят» над снегом.
             radius = 0.5
             bounds = node.get_tight_bounds()
@@ -478,6 +658,65 @@ class Level:
             shadow.set_pos(prop.pos.x, prop.pos.y, prop.pos.z + 0.012)
             shadow.reparent_to(self.services.render)
             self._visuals.append(shadow)
+
+            if prop.model == "sled":
+                self.sled_node = node
+                self._sled_shadow = shadow
+                self._sled_home = Vec3(prop.pos.x, prop.pos.y, prop.pos.z)
+                self._sled_home_yaw = prop.yaw
+                self._sled_home_scale = node.get_scale().z
+                self.sled_dock = Vec3(prop.pos.x, prop.pos.y, prop.pos.z)
+
+            if prop.model.startswith("tree-decorated"):
+                # Нарядная ёлка: тёплый свет и цветные ореолы-игрушки по кроне.
+                height = prop.height or 3.0
+                light = PointLight(f"tree-light-{len(self._visuals)}")
+                light.set_color(LColor(1.0, 0.74, 0.38, 1.0))
+                light.set_attenuation(PandaVec3(1.0, 0.12, 0.035))
+                light.set_max_distance(9.0)
+                light_node = self.services.render.attach_new_node(light)
+                light_node.set_pos(
+                    prop.pos.x, prop.pos.y, prop.pos.z + height * 0.55
+                )
+                self.services.render.set_light(light_node)
+                self._lights.append(light_node)
+                tree_glows = (
+                    (-0.45, 0.20, 0.34, (1.0, 0.38, 0.28)),
+                    (0.40, 0.24, 0.48, (1.0, 0.84, 0.36)),
+                    (-0.18, 0.30, 0.64, (0.70, 0.92, 1.0)),
+                    (0.30, 0.12, 0.76, (1.0, 0.46, 0.82)),
+                    (-0.30, -0.28, 0.44, (1.0, 0.82, 0.38)),
+                )
+                for glow_index, (dx, dy, dz, tint) in enumerate(tree_glows):
+                    glow = make_glow(
+                        self.services.base.cam,
+                        size=0.62,
+                        tint=tint,
+                        name=f"tree-glow-{prop_index}-{glow_index}",
+                    )
+                    glow.set_pos(
+                        prop.pos.x + dx * (height / 3.0),
+                        prop.pos.y + dy * (height / 3.0),
+                        prop.pos.z + dz * height,
+                    )
+                    glow.reparent_to(self.services.render)
+                    self._visuals.append(glow)
+
+            if prop.model.startswith("present"):
+                present_tints = (
+                    (1.0, 0.82, 0.40),
+                    (1.0, 0.46, 0.36),
+                    (0.62, 0.88, 1.0),
+                )
+                glow = make_glow(
+                    self.services.base.cam,
+                    size=0.42,
+                    tint=present_tints[prop_index % len(present_tints)],
+                    name=f"present-glow-{prop_index}",
+                )
+                glow.set_pos(prop.pos.x, prop.pos.y, prop.pos.z + 0.42)
+                glow.reparent_to(self.services.render)
+                self._visuals.append(glow)
 
             if prop.model == "lantern":
                 light = PointLight(f"lantern-light-{len(self._visuals)}")
@@ -500,6 +739,7 @@ class Level:
                 self._visuals.append(glow)
 
     def fixed_update(self, player_position: Vec3) -> list[_ClockPickup]:
+        self._last_player_pos = player_position
         picked: list[_ClockPickup] = []
         for clock in self._clocks:
             if clock.taken:
@@ -557,4 +797,5 @@ class Level:
         for clock in self._clocks:
             clock.node.remove_node()
         self._clocks.clear()
+        self._interactables.clear()
         self.services.physics.remove_all()

@@ -21,7 +21,6 @@ from snowfall.core.render.graybox import (
     make_glow,
     make_hero_hat,
     make_hero_scarf,
-    make_player_visual,
 )
 from snowfall.core.render.materials import color, emissive_material, flat_material
 from snowfall.core.render.models import ModelError, load_model
@@ -308,6 +307,8 @@ class MenuBackdrop:
         try:
             model = load_model(self.services.loader, path, target_height=1.85)
         except ModelError:
+            from snowfall.core.render.graybox import make_player_visual
+
             model = make_player_visual(self.services.loader)
             model.set_scale(0.92)
 

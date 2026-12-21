@@ -32,7 +32,11 @@
   "tasks": [
     { "id": "minutes", "kind": "collect", "label": "Собрать минуты на тропе", "amount": 3 },
     { "id": "polina", "kind": "talk", "label": "Поговорить с Полиной", "npc": "post", "required": false },
-    { "id": "post_roof", "kind": "reach", "label": "Дойти до крыши почты", "pos": [-7.2, 6.5, 5.9] }
+    { "id": "post_roof", "kind": "reach", "label": "Дойти до крыши почты", "pos": [-7.2, 6.5, 5.9] },
+    { "id": "polina_present", "kind": "interact", "target": "present", "label": "Полина: проверить подарок у почты", "required": false },
+    { "id": "reindeer", "kind": "interact", "target": "reindeer", "label": "Погладить оленя", "required": false },
+    { "id": "ride", "kind": "ride", "label": "Прокатиться на санях по тропе", "required": false },
+    { "id": "snow_pile", "kind": "interact", "target": "snow_pile", "label": "Плюхнуться в сугроб", "required": false }
   ],
   "props": [
     { "model": "tree-snow-a", "pos": [-14.0, -18.0, 0], "height": 3.0, "yaw": 10 },
@@ -49,7 +53,7 @@
     { "model": "tree-snow-a", "pos": [8.0, 19.0, 0], "height": 3.0, "yaw": 10 },
 
     { "model": "reindeer", "pos": [7.0, 5.0, 0], "height": 1.3, "yaw": 95 },
-    { "model": "sled", "pos": [2.2, -17.0, 0], "yaw": 20 },
+    { "model": "sled", "pos": [2.2, -17.0, 0], "yaw": 20, "scale": 1.35 },
     { "model": "present-b-cube", "pos": [4.8, -17.2, 0], "yaw": 30 },
     { "model": "snowman-hat", "pos": [-2.6, -14.6, 0], "scale": 1.0, "yaw": -20 },
 

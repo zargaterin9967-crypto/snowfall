@@ -33,7 +33,11 @@
   "tasks": [
     { "id": "minutes", "kind": "collect", "label": "Собрать минуты на крышах", "amount": 3 },
     { "id": "grisha", "kind": "talk", "label": "Поговорить с Гришей", "npc": "workshop", "required": false },
-    { "id": "roof", "kind": "reach", "label": "Дойти до крыши пекарни", "pos": [-9.5, -9.5, 5.9] }
+    { "id": "roof", "kind": "reach", "label": "Дойти до крыши пекарни", "pos": [-9.5, -9.5, 5.9] },
+    { "id": "grisha_lantern", "kind": "interact", "target": "lantern", "label": "Гриша: проверить фонари у пекарни", "required": false },
+    { "id": "marta_present", "kind": "interact", "target": "present", "label": "Марта: заглянуть в подарок", "required": false },
+    { "id": "ride", "kind": "ride", "label": "Прокатиться на санях с ветерком", "required": false },
+    { "id": "snowman", "kind": "interact", "target": "snowman", "label": "Поправить шапку снеговику", "required": false }
   ],
   "props": [
     { "model": "tree-snow-a", "pos": [-14.0, -18.0, 0], "height": 3.0, "yaw": 10 },
@@ -53,7 +57,7 @@
     { "model": "present-a-cube", "pos": [3.0, -17.0, 0], "yaw": 20 },
     { "model": "present-b-cube", "pos": [5.7, -16.9, 0], "yaw": -15 },
     { "model": "present-a-round", "pos": [3.8, -18.1, 0], "yaw": 60 },
-    { "model": "sled", "pos": [-3.2, -18.5, 0], "yaw": 25 },
+    { "model": "sled", "pos": [-3.2, -18.5, 0], "yaw": 25, "scale": 1.35 },
 
     { "model": "lantern", "pos": [-2.0, -12.0, 0], "height": 1.25 },
     { "model": "lantern", "pos": [2.0, -9.0, 0], "height": 1.25 },

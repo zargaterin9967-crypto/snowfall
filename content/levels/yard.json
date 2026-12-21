@@ -30,7 +30,11 @@
   "tasks": [
     { "id": "minutes", "kind": "collect", "label": "Собрать минуты во дворе", "amount": 3 },
     { "id": "marta", "kind": "talk", "label": "Поговорить с Мартой", "npc": "bakery", "required": false },
-    { "id": "porch", "kind": "reach", "label": "Дойти до крыльца пекарни", "pos": [-6.0, -9.5, 1.05], "required": false }
+    { "id": "porch", "kind": "reach", "label": "Дойти до крыльца пекарни", "pos": [-6.0, -9.5, 1.05], "required": false },
+    { "id": "marta_present", "kind": "interact", "target": "present", "label": "Марта: заглянуть в подарки у ёлки", "required": false },
+    { "id": "grisha_ride", "kind": "ride", "label": "Гриша: прокатиться на санях", "required": false },
+    { "id": "polina_tree", "kind": "interact", "target": "tree", "label": "Полина: загадать желание у ёлки", "required": false },
+    { "id": "lantern", "kind": "interact", "target": "lantern", "label": "Полюбоваться фонарём на площади", "required": false }
   ],
   "props": [
     { "model": "tree-snow-a", "pos": [-14.0, -18.0, 0], "height": 3.0, "yaw": 10 },
@@ -52,7 +56,7 @@
     { "model": "present-a-round", "pos": [3.8, -18.1, 0], "yaw": 60 },
     { "model": "candy-cane-red", "pos": [-2.0, -16.5, 0], "height": 1.2, "yaw": 10 },
     { "model": "candy-cane-red", "pos": [2.0, -16.5, 0], "height": 1.2, "yaw": -10 },
-    { "model": "sled", "pos": [-3.2, -18.5, 0], "yaw": 25 },
+    { "model": "sled", "pos": [-3.2, -18.5, 0], "yaw": 25, "scale": 1.35 },
 
     { "model": "lantern", "pos": [-2.0, -12.0, 0], "height": 1.25 },
     { "model": "lantern", "pos": [2.0, -9.0, 0], "height": 1.25 },

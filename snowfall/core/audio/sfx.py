@@ -23,6 +23,7 @@ class Sfx:
     def __init__(self, base: Any, directory: Path) -> None:
         self._sounds: dict[str, list[Any]] = {}
         self._next: dict[str, int] = {}
+        self._loops: dict[str, Any] = {}
         if not getattr(base, "sfxManagerList", None):
             return
 
@@ -30,6 +31,7 @@ class Sfx:
             "step": [directory / f"step-{index}.ogg" for index in range(5)],
             "collect": [directory / "collect.ogg"],
             "win": [directory / "win.ogg"],
+            "ambient": [directory / "ambient.wav", directory / "ambient.ogg"],
         }
         for name, paths in mapping.items():
             loaded: list[Any] = []
@@ -76,7 +78,46 @@ class Sfx:
         except Exception:  # noqa: BLE001
             _LOG.debug("не удалось проиграть звук %s", name)
 
+    def play_loop(
+        self,
+        name: str,
+        *,
+        volume: float = 0.18,
+        rate: float = 1.0,
+    ) -> None:
+        """Зациклить звук (эмбиент/музыку); повторный вызов не плодит слои."""
+        if name in self._loops:
+            self.set_loop_volume(name, volume)
+            return
+        sounds = self._sounds.get(name)
+        if not sounds:
+            return
+        sound = sounds[0]
+        try:
+            sound.setVolume(volume)
+            sound.setPlayRate(rate)
+            sound.setLoop(True)
+            sound.play()
+        except Exception:  # noqa: BLE001
+            _LOG.debug("не удалось запустить цикл %s", name)
+            return
+        self._loops[name] = sound
+
+    def set_loop_volume(self, name: str, volume: float) -> None:
+        sound = self._loops.get(name)
+        if sound is None:
+            return
+        with suppress(Exception):
+            sound.setVolume(max(0.0, min(1.0, volume)))
+
+    def stop_loop(self, name: str) -> None:
+        sound = self._loops.pop(name, None)
+        if sound is not None:
+            with suppress(Exception):
+                sound.stop()
+
     def stop_all(self) -> None:
+        self._loops.clear()
         for sounds in self._sounds.values():
             for sound in sounds:
                 with suppress(Exception):

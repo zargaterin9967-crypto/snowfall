@@ -7,13 +7,20 @@
 from __future__ import annotations
 
 import os
+import sys
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 __all__ = ["PROJECT_ROOT", "WindowConfig", "AppConfig", "load_config"]
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+# В собранном PyInstaller-бинарнике ресурсы распакованы в sys._MEIPASS.
+_FROZEN = bool(getattr(sys, "frozen", False))
+PROJECT_ROOT = (
+    Path(sys._MEIPASS).resolve()  # type: ignore[attr-defined]
+    if _FROZEN and hasattr(sys, "_MEIPASS")
+    else Path(__file__).resolve().parents[3]
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +56,15 @@ def _as_bool(value: object, default: bool = False) -> bool:
 
 
 def load_config(path: Path | None = None) -> AppConfig:
-    config_path = path or (PROJECT_ROOT / "config.toml")
+    if path is None:
+        config_path = PROJECT_ROOT / "config.toml"
+        # Рядом с .exe тоже можно положить config.toml — он перекроет встроенный.
+        if _FROZEN:
+            external = Path(sys.executable).resolve().parent / "config.toml"
+            if external.exists():
+                config_path = external
+    else:
+        config_path = path
     data: dict = {}
     if config_path.exists():
         with config_path.open("rb") as fh:

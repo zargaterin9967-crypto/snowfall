@@ -94,6 +94,7 @@
 | `core/ui/branding.py` | брендинг меню из JSON + безопасный дефолт | json | M1 |
 | `core/ui/story.py` | субтитры катсцен и диалоговая плашка NPC | panda3d.direct | M1 |
 | `core/ui/hud.py` | стеклянный HUD: часы, «МИНУТЫ N/12», деления, подсказка + карточка целей и задач уровня; скрытие в диалогах/катсценах/победе | panda3d.direct | M1 |
+| `core/ui/toast.py` | нижний тост-уведомление о выполненных заданиях и реакциях объектов | panda3d.direct | M2 |
 | `core/render/snow.py` | процедурный снегопад (GeomPoints + point-спрайты) | panda3d | M1 |
 | `core/render/sky.py` | небо-сфера: градиент, круглые звёзды-квады, луна, бесшовная аврора; кеш текстуры | panda3d | M1 |
 | `core/debug/overlay.py` | оверлей с метриками | panda3d | M0 |
@@ -101,10 +102,11 @@
 | `core/tuning/store.py` | YAML-тюнинг + hot reload | — | M0 |
 | `modes/platformer/movement.py` | **чистая** математика движения | math | M0 |
 | `modes/platformer/player.py` | адаптер: движение → физика → визуал + риг | core | M1 |
-| `modes/platformer/level.py` | загрузка/сборка/разрушение уровня, цели и задачи (`collect`/`talk`/`reach`) | core | M0 |
+| `modes/platformer/level.py` | загрузка/сборка/разрушение уровня, цели и задачи (`collect`/`talk`/`reach`/`interact`/`ride`), интерактивные пропсы, сани | core | M0 |
 | `modes/platformer/campaign.py` | манифест кампании `campaign.json`, проверка id/путей и загрузка уровней | level | M1 |
 | `modes/platformer/npc.py` | **чистое** поведение жителей: маршрут, паузы, занятия, приветствие, диалог, поза | math, random | M1 |
-| `modes/platformer/village.py` | избы, жители (мозг + риг + тень), диалоги, часовая башня, гирлянды | core, npc | M1 |
+| `modes/platformer/sled.py` | **чистая** мини-игра «Сани»: замкнутая кривая Катмулла — Рома, руление, сбор огоньков, финиш | math | M2 |
+| `modes/platformer/village.py` | избы с гирляндами на свесах, жители (мозг + риг + тень), диалоги, часовая башня, иллюминация | core, npc | M1 |
 | `modes/platformer/story.py` | загрузка/валидация `story.json` | json | M1 |
 | `modes/platformer/cutscene.py` | катсцены: планы камеры, субтитры, пропуск | core | M1 |
 | `modes/platformer/states.py` | игра, пауза, победа, переходы между уровнями кампании, диалоги, возврат в меню | core, player, level, campaign | M0 |
@@ -112,7 +114,7 @@
 | `modes/platformer/menu_scene.py` | диорама меню, свет, снег, камера-облёт | core/render | M1 |
 | `modes/mode.py` | контракт `GameMode` + реестр | — | M0 |
 | `core/save/*` | сохранения, миграции | — | M1 |
-| `core/audio/*` | эффекты и будущая музыка | panda3d | M1 |
+| `core/audio/*` | эффекты Kenney (CC0), процедурный зацикленный эмбиент и будущая музыка | panda3d | M1 |
 | `core/ui/*` | виджет-кит | panda3d.direct | M1 |
 | `core/assets/catalog.py` | каталог путей к ассетам | — | M1 |
 

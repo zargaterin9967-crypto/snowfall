@@ -26,7 +26,9 @@
             ├─ «ИГРАТЬ» ── PlayState
             │                 ├─ открывающая StoryCutsceneState (пропуск)
             │                 │      └─ возврат в PlayState
-            │                 ├─ E рядом с жителем ── диалоговая плашка
+            │                 ├─ E рядом с объектом ─ тост и выполнение поручения
+│                 ├─ E у саней ─────────── мини-игра «Сани»
+│                 └─ E рядом с жителем ── диалоговая плашка
             │                 ├─ Esc ── PauseState
             │                 │           ├─ Esc ── назад в игру
             │                 │           └─ Q   ── MainMenuState (без интро)
@@ -255,6 +257,7 @@ HUD (`snowfall/core/ui/hud.py`) — компактная стеклянная к
 
 | Что | Откуда | Лицензия | Где |
 |---|---|---|---|
+| Эмбиент-вальс `content/audio/ambient.wav` | оригинальная композиция, синтез `tools/gen_ambient.py` | без внешних лицензий |
 | Модели избы, ёлки, героя, саней и декора | Kenney Holiday Kit / Platformer Kit / Blocky Characters | CC0 1.0 | `content/models/` |
 | Иконки и резервные UI-текстуры | Kenney UI Pack 2.0 | CC0 1.0 | `content/ui/kenney/` |
 | PT Sans Regular/Bold | ParaType / Google Fonts | SIL OFL 1.1 | `content/fonts/` |
@@ -266,11 +269,14 @@ HUD (`snowfall/core/ui/hud.py`) — компактная стеклянная к
 ## 8. Проверка
 
 - `ruff check .` — без замечаний;
-- `pytest -q` — 89 тестов, включая headless-смоук меню и интро;
+- `pytest -q` — 105 тестов, включая headless-смоук меню и интро, сани, тост и
+  интерактивные объекты;
 - `tools/screenshot.py menu --menu` и `--shot 1/2` — три плана диорамы;
 - `tools/screenshot.py intro --intro` / `intro-title --intro --intro-title` —
   обе фазы интро;
 - `tools/screenshot.py controls --controls` / `about --about` — модальные окна;
+- `tools/screenshot.py sled --ride` — заезд на санях, `interact --near sled` —
+  подсказка у саней, `toast --near present --use` — тост о задании;
 - `tools/screenshot.py pause --pause` / `win --win` — пауза и победа;
 - `tools/screenshot.py opening --opening --shot 0` / `ending --ending --shot 1` —
   заставки; `dialogue --dialogue --npc 0` — диалог с жителем;

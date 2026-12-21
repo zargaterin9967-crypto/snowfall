@@ -18,6 +18,7 @@ from panda3d.core import TextNode, TransparencyAttrib
 
 from snowfall.core.app.services import Services
 from snowfall.core.app.states import AppState
+from snowfall.core.audio.sfx import Sfx
 from snowfall.core.camera.fov import apply_base_fov
 from snowfall.core.ui import theme
 from snowfall.core.ui.branding import load_branding
@@ -369,6 +370,7 @@ class MainMenuState(AppState):
         self._time = 0.0
         self._logo_texture: Any | None = None
         self._selector: OnscreenImage | None = None
+        self._sfx: Sfx | None = None
 
     # --- ресурсы ------------------------------------------------------------
 
@@ -393,6 +395,8 @@ class MainMenuState(AppState):
         self.services.actions.clear()
         apply_base_fov(self.services.base, 72.0)
         self._backdrop = MenuBackdrop(self.services)
+        self._sfx = Sfx(self.services.base, self.services.config.content_dir / "audio")
+        self._sfx.play_loop("ambient", volume=0.20)
         self._build_interface()
         self._fade = theme.FadeOverlay(self.services.base, alpha=1.0)
         self.services.base.accept("enter", self._activate)
@@ -416,6 +420,9 @@ class MainMenuState(AppState):
         if self._backdrop is not None:
             self._backdrop.destroy()
             self._backdrop = None
+        if self._sfx is not None:
+            self._sfx.stop_all()
+            self._sfx = None
         self.services.actions.clear()
 
     def _destroy_nodes(self, nodes: list[Any]) -> None:
@@ -745,7 +752,9 @@ class MainMenuState(AppState):
             "A / D — боковой шаг\n"
             "Space — прыжок (двойной)\n"
             "Shift — присесть\n"
-            "E — поговорить с жителем\n"
+            "E — поговорить с жителем или\n"
+            "     взаимодействовать с объектом\n"
+            "Сани: A / D — рулить, Space — бубенцы\n"
             "Колесо мыши — приближение\n"
             "Esc — пауза и выход в меню\n"
             "F11 — полный экран\n"
@@ -762,7 +771,8 @@ class MainMenuState(AppState):
             f"Разработчик: {self.branding.developer}\n"
             f"Движок: {self.branding.engine}\n"
             "Ассеты: Kenney (CC0)\n"
-            "Шрифт: PT Sans (OFL)\n\n"
+            "Шрифт: PT Sans (OFL)\n"
+            "Эмбиент: оригинальная музыкальная шкатулка\n\n"
             "Маленькая зимняя история о Тике,\n"
             "минутных часиках и Новом годе.\n"
             f"{website}"

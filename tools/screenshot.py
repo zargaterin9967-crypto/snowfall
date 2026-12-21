@@ -144,6 +144,45 @@ def main() -> int:
         play.services.machine.push(PauseState(play.services))
         for _ in range(4):
             app.taskMgr.step()
+    elif "--ride" in sys.argv and play is not None:
+        # Мини-игра на санях: старт у саней и несколько кадров заезда.
+        from snowfall.core.math.vec3 import Vec3
+
+        sled = next(
+            (it for it in play.level._interactables if it.target == "sled"), None
+        )
+        if sled is not None:
+            play.player.respawn(Vec3(sled.pos.x, sled.pos.y + 1.0, 1.05))
+            play._start_sled(sled)
+            frames_arg = sys.argv.index("--ride") + 1
+            frames = (
+                int(sys.argv[frames_arg])
+                if frames_arg < len(sys.argv) and sys.argv[frames_arg].isdigit()
+                else 62
+            )
+            for _ in range(frames):
+                app.taskMgr.step()
+    elif ("--near" in sys.argv or "--use" in sys.argv) and play is not None:
+        # Поставить Тика у интерактивного объекта (и при --use нажать E).
+        from snowfall.core.math.vec3 import Vec3
+
+        target = (
+            sys.argv[sys.argv.index("--near") + 1]
+            if "--near" in sys.argv
+            else "present"
+        )
+        item = next(
+            (it for it in play.level._interactables if it.target == target), None
+        )
+        if item is not None:
+            play.player.respawn(Vec3(item.pos.x, item.pos.y + 1.1, 1.05))
+            play.camera.snap(play.player.position)
+            for _ in range(4):
+                app.taskMgr.step()
+            if "--use" in sys.argv:
+                play._interact(item)
+                for _ in range(12):
+                    app.taskMgr.step()
     elif "--win" in sys.argv and play is not None:
         # Экран победы для документации: добираем счётчик, задачи и показываем плашку.
         for task in play.level.spec.tasks:
@@ -151,6 +190,10 @@ def main() -> int:
                 play.level.mark_talked(task.npc)
             elif task.kind == "reach":
                 play.level._reached.add(task.id)
+            elif task.kind == "interact":
+                play.level._interacted.add(task.target)
+            elif task.kind == "ride":
+                play.level._ridden = True
         play.level.collected = play.level.total
         play.level._refresh_tasks(play.level.spawn)
         play.elapsed = 83.0
