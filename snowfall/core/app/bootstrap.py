@@ -66,6 +66,8 @@ def apply_prc(config: AppConfig) -> None:
 win-size {window.width} {window.height}
 window-title {window.title}
 framebuffer-srgb true
+framebuffer-multisample true
+multisamples 4
 sync-video {'true' if window.vsync else 'false'}
 fullscreen {'true' if window.fullscreen else 'false'}
 show-frame-rate-meter {'true' if config.show_fps else 'false'}
@@ -261,7 +263,10 @@ class SnowfallApp(ShowBase):
         fog.set_exp_density(0.006)
         self.render.set_fog(fog)
 
-        self.render.set_antialias(AntialiasAttrib.MAuto)
+        # Только настоящее MSAA. MAuto в OpenGL включает сглаживание рёбер
+        # полигонов и рисует светлые линии по диагоналям каждого треугольника —
+        # на стенах домов и моделях это выглядело как царапины и z-fighting.
+        self.render.set_antialias(AntialiasAttrib.MMultisample)
         self.render.set_shader_auto()
 
     def _build_services(self, config: AppConfig) -> Services:

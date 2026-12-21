@@ -51,7 +51,7 @@ LABEL_SCALE = 1.18
 def main() -> int:
     app = ShowBase()
     app.set_background_color(0.02, 0.035, 0.07)
-    app.render.set_antialias(AntialiasAttrib.MAuto)
+    app.render.set_antialias(AntialiasAttrib.MMultisample)
     app.render.set_shader_auto()
 
     ambient = AmbientLight("sheet-ambient")
