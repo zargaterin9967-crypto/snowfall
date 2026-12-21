@@ -163,6 +163,14 @@ class SnowfallApp(ShowBase):
         enable_dpi_awareness()
         apply_prc(config)
         super().__init__()
+        # Встроенный трекбол ShowBase (mouse2cam → Transform2SG) каждый dataLoop
+        # перезаписывает узел камеры своим трансформом. Все наши состояния сами
+        # ставят камеру (меню, катсцена, FollowCamera), поэтому трекбол нужно
+        # отключить: иначе в катсцене при пропуске, когда _apply_shot перестаёт
+        # вызываться на фазе затемнения, камера на несколько кадров сбрасывается
+        # в (0, 0, 0) и экран заполняют стены/полосы. MouseWatcher и кнопки
+        # DirectGUI остаются активными — disableMouse снимает только mouse2cam.
+        self.disableMouse()
 
         self.app_config = config
         self._fullscreen = bool(config.window.fullscreen)
