@@ -21,7 +21,7 @@ from snowfall.core.render.graybox import (
     make_glow,
 )
 from snowfall.core.render.models import ModelError, load_model
-from snowfall.modes.platformer.village import Npc, Village
+from snowfall.modes.platformer.village import Npc, Village, WallLadder
 
 __all__ = [
     "LevelError",
@@ -434,6 +434,11 @@ class Level:
     def total(self) -> int:
         """Сколько минут (а не штук часиков) на уровне."""
         return self.spec.total_minutes
+
+    @property
+    def ladders(self) -> tuple[WallLadder, ...]:
+        """Настенные лестницы деревни: на избах и часовой башне."""
+        return self.village.ladders if self.village is not None else ()
 
     @property
     def clock_text(self) -> str:

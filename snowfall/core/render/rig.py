@@ -42,6 +42,14 @@ _SEAT_ARM = -50.0  # руки вперёд к вожжам
 _SEAT_ARM_SPREAD = 9.0
 _SEAT_TORSO = 4.0  # лёгкий наклон корпуса вперёд
 _SEAT_BOB = -0.06  # торс чуть опускается на сиденье
+# Лазание по настенной лестнице: руки тянутся вверх к перекладинам,
+# ноги попеременно подшагивают, корпус прижат к стене.
+_CLIMB_ARM = -112.0
+_CLIMB_ARM_SWING = 20.0
+_CLIMB_LEG = -26.0
+_CLIMB_LEG_SWING = 18.0
+_CLIMB_TORSO = 6.0
+_CLIMB_SPREAD = 6.0
 
 # Живые жесты для NPC: подъём правой руки, болтовня руками, наклон головы.
 _WAVE_ROLL = 112.0  # градусов: рука поднята вверх-в сторону
@@ -125,6 +133,8 @@ class BlockyRig:
         look_pitch: float = 0.0,
         tilt: float = 0.0,
         seated: float = 0.0,
+        climbing: float = 0.0,
+        climb_speed: float = 0.0,
     ) -> None:
         """Продвинуть фазу и плавно подвести суставы к целевой позе.
 
@@ -139,6 +149,7 @@ class BlockyRig:
         wave_amount = _clamp(wave, 0.0, 1.0)
         talk_amount = _clamp(talk, 0.0, 1.0)
         activity_amount = _clamp(activity, 0.0, 1.0)
+        climb_amount = _clamp(climbing, 0.0, 1.0)
         if wave_amount > 0.01:
             self._wave_clock += dt * _WAVE_CLOCK
         if talk_amount > 0.01:
@@ -155,6 +166,9 @@ class BlockyRig:
                 if grounded
                 else self._air_targets(vertical_speed)
             )
+        if climb_amount > 0.01 and abs(climb_speed) > 0.05:
+            direction = 1.0 if climb_speed > 0.0 else -1.0
+            self.phase += dt * (5.0 + 5.0 * min(1.0, abs(climb_speed))) * direction
         targets = self._with_crouch(targets, crouch)
         targets = self._with_expression(
             targets,
@@ -167,6 +181,7 @@ class BlockyRig:
             tilt=tilt,
         )
         targets = self._with_seated(targets, seated)
+        targets = self._with_climbing(targets, climb_amount)
         k = 1.0 - math.exp(-_SMOOTHING * dt)
         self._apply(targets, k)
 
@@ -186,8 +201,11 @@ class BlockyRig:
         look_pitch: float = 0.0,
         tilt: float = 0.0,
         seated: float = 0.0,
+        climbing: float = 0.0,
+        climb_speed: float = 0.0,
     ) -> None:
         """Мгновенно поставить позу — для скриншотов и контактных листов."""
+        del climb_speed
         self.phase = phase
         speed = _clamp(speed_frac, 0.0, 1.5)
         if grounded and speed > 0.05:
@@ -210,6 +228,7 @@ class BlockyRig:
             tilt=tilt,
         )
         targets = self._with_seated(targets, seated)
+        targets = self._with_climbing(targets, _clamp(climbing, 0.0, 1.0))
         self._apply(targets, 1.0)
 
     # --- целевые позы -------------------------------------------------------
@@ -304,6 +323,36 @@ class BlockyRig:
         result["head_h"] *= 1.0 - seat
         result["head_r"] *= 1.0 - seat
         result["bob"] = result["bob"] * (1.0 - seat) + _SEAT_BOB * seat
+        return result
+
+    def _with_climbing(self, targets: dict[str, float], amount: float) -> dict[str, float]:
+        """Поза на лестнице: руки вверх, ноги и корпус попеременно перехватывают."""
+        climb = _clamp(amount, 0.0, 1.0)
+        if climb <= 1e-4:
+            return targets
+        swing = math.sin(self.phase)
+        result = dict(targets)
+        result["leg_l"] = result["leg_l"] * (1.0 - climb) + (
+            _CLIMB_LEG - _CLIMB_LEG_SWING * swing
+        ) * climb
+        result["leg_r"] = result["leg_r"] * (1.0 - climb) + (
+            _CLIMB_LEG + _CLIMB_LEG_SWING * swing
+        ) * climb
+        result["arm_l"] = result["arm_l"] * (1.0 - climb) + (
+            _CLIMB_ARM + _CLIMB_ARM_SWING * swing
+        ) * climb
+        result["arm_r"] = result["arm_r"] * (1.0 - climb) + (
+            _CLIMB_ARM - _CLIMB_ARM_SWING * swing
+        ) * climb
+        result["arm_lr"] = result.get("arm_lr", 0.0) * (1.0 - climb) - _CLIMB_SPREAD * climb
+        result["arm_rr"] = result.get("arm_rr", 0.0) * (1.0 - climb) + _CLIMB_SPREAD * climb
+        result["torso_p"] = result["torso_p"] * (1.0 - climb) + _CLIMB_TORSO * climb
+        result["torso_h"] *= 1.0 - climb
+        result["torso_r"] *= 1.0 - climb
+        result["head_h"] *= 1.0 - climb
+        result["head_r"] *= 1.0 - climb
+        result["bob"] *= 1.0 - climb
+        result["leg_scale"] = result.get("leg_scale", 1.0) * (1.0 - climb) + climb
         return result
 
     def _with_expression(

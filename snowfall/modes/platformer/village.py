@@ -39,7 +39,7 @@ from snowfall.core.render.models import ModelError, load_model
 from snowfall.core.render.rig import BlockyRig
 from snowfall.modes.platformer.npc import NpcBrain, NpcConfig, NpcPose
 
-__all__ = ["Village", "Npc"]
+__all__ = ["Village", "WallLadder", "Npc"]
 
 # Дома выросли: площадь ×1.5 (каждая сторона ×√1.5), высота ×1.5.
 _HOUSE_AREA_SCALE = 1.5
@@ -57,6 +57,27 @@ _DOOR_MODEL = "door-rotate"
 _DOOR_FOLDER = "platformer"
 _DOOR_HEIGHT = 2.35
 _NPC_HEIGHT = 1.65
+# Настенные лестницы: плоскость полотна вынесена чуть за свес крыши, чтобы
+# перила не проваливались в снежный скат. Игрок висит на расстоянии радиуса
+# капсулы от перекладин.
+_LADDER_WIDTH = 0.78
+_LADDER_RAIL = 0.10
+_LADDER_PLANE_GAP = 0.10
+_LADDER_CLEARANCE = 0.42
+_LADDER_LANDING_INSET = 1.0
+_LADDER_RUNG_STEP = 0.34
+_LADDER_TOP_EXTENSION = 0.56
+
+# Где висит лестница у каждой избы: сторона в локальных осях дома
+# (+1 / -1 по X) и смещение вдоль боковой стены (локальный Y).
+_HOUSE_LADDERS: dict[str, tuple[int, float]] = {
+    # Пекарня: южная боковая стена, подальше от крыльца и окна.
+    "bakery": (-1, 0.0),
+    # Мастерская: южная боковая стена, со стороны двора.
+    "workshop": (1, -0.8),
+    # Почта: южная боковая стена, вне крыльца и почтового ящика.
+    "post": (-1, 0.0),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +95,36 @@ class _HouseLayout:
     npc_route: tuple[tuple[float, float], ...]
     npc_activity: str
     lines: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WallLadder:
+    """Настенная уличная лестница: геометрия для физики лазания и подсказок."""
+
+    key: str
+    base: Vec3
+    outward: Vec3
+    width: float
+    bottom_z: float
+    top_z: float
+    landing: Vec3
+    mount_offset: float = 0.0
+
+    @property
+    def heading(self) -> float:
+        """Курс лицом к стене (к лестнице), в градусах Panda3D."""
+        return math.degrees(math.atan2(self.outward.x, -self.outward.y))
+
+    @property
+    def climb_xy(self) -> tuple[float, float]:
+        return (
+            self.base.x + self.outward.x * _LADDER_CLEARANCE,
+            self.base.y + self.outward.y * _LADDER_CLEARANCE,
+        )
+
+    def climb_center(self, feet_z: float, half_height: float) -> Vec3:
+        x, y = self.climb_xy
+        return Vec3(x, y, feet_z + half_height)
 
 
 @dataclass(slots=True)
@@ -162,7 +213,7 @@ _HOUSES: tuple[_HouseLayout, ...] = (
             "часиков не хватает.",
             "Каждые такие часики — одна минута. Найдёшь все двенадцать — "
             "стрелки снова пойдут.",
-            "На крыши можно забраться по ящикам. Только не свались, часовщик!",
+            "На крыши можно забраться по настенным лестницам. Только не свались, часовщик!",
         ),
     ),
     _HouseLayout(
@@ -190,7 +241,7 @@ _HOUSES: tuple[_HouseLayout, ...] = (
             "Последнее письмо Деду Морозу готово, но отправить его можно только "
             "после боя курантов.",
             "Если часы не пробьют полночь, письмо опоздает на целый год. Поторопись!",
-            "Загляни на крыши и поднимись по ступеням к башне. Там последние "
+            "Загляни на крыши и поднимись по лестнице к башне. Там последние "
             "часики!",
         ),
     ),
@@ -221,6 +272,7 @@ class Village:
         self._glows: list[_Glow] = []
         self._smoke: list[_Smoke] = []
         self._npcs: list[Npc] = []
+        self._ladders: list[WallLadder] = []
         self._time = 0.0
         npc_section = self.services.tuning.section("platformer").get("npcs")
         self._npc_config = NpcConfig.from_mapping(
@@ -230,6 +282,10 @@ class Village:
     @property
     def npcs(self) -> tuple[Npc, ...]:
         return tuple(self._npcs)
+
+    @property
+    def ladders(self) -> tuple[WallLadder, ...]:
+        return tuple(self._ladders)
 
     # --- сборка -------------------------------------------------------------
 
@@ -297,6 +353,65 @@ class Village:
         node.set_pos(*pos)
         node.reparent_to(parent)
         return node
+
+    def _build_wall_ladder(self, ladder: WallLadder) -> None:
+        """Собрать уличную лестницу из перекладин, перил и кронштейнов.
+
+        Корень ориентирован локальным +Y наружу от стены; полотно вынесено
+        за свес крыши, а кронштейны крепят его к бревенчатой стене.
+        """
+        root = NodePath(f"ladder-{ladder.key}")
+        root.set_pos(ladder.base.x, ladder.base.y, 0.0)
+        root.set_h(math.degrees(math.atan2(-ladder.outward.x, ladder.outward.y)))
+        root.reparent_to(self.root)
+
+        rail_sep = max(0.34, ladder.width - _LADDER_RAIL)
+        rail_bottom = ladder.bottom_z + 0.02
+        rail_top = ladder.top_z + _LADDER_TOP_EXTENSION
+        rail_height = rail_top - rail_bottom
+        for side, name in ((-1.0, "left"), (1.0, "right")):
+            rail_x = side * rail_sep * 0.5
+            self._box(
+                root,
+                (_LADDER_RAIL, 0.12, rail_height),
+                (rail_x, 0.0, rail_bottom + rail_height * 0.5),
+                "coal",
+                f"ladder-{ladder.key}-rail-{name}",
+            )
+            # Снежная шапка на верхушке перил читается даже на фоне крыши.
+            self._box(
+                root,
+                (0.15, 0.16, 0.08),
+                (rail_x, 0.0, rail_top + 0.02),
+                "snow",
+                f"ladder-{ladder.key}-rail-snow-{name}",
+            )
+
+        rung_z = ladder.bottom_z + 0.30
+        rung_index = 0
+        while rung_z <= ladder.top_z - 0.04:
+            self._box(
+                root,
+                (rail_sep + 0.18, 0.09, 0.075),
+                (0.0, 0.0, rung_z),
+                "snow",
+                f"ladder-{ladder.key}-rung-{rung_index}",
+            )
+            rung_index += 1
+            rung_z += _LADDER_RUNG_STEP
+
+        if ladder.mount_offset > 0.0:
+            for bracket_index, fraction in enumerate((0.12, 0.50, 0.88)):
+                bracket_z = ladder.bottom_z + (ladder.top_z - ladder.bottom_z) * fraction
+                for side, name in ((-1.0, "left"), (1.0, "right")):
+                    rail_x = side * rail_sep * 0.5
+                    self._box(
+                        root,
+                        (0.10, ladder.mount_offset, 0.10),
+                        (rail_x, -ladder.mount_offset * 0.5, bracket_z),
+                        "coal",
+                        f"ladder-{ladder.key}-bracket-{bracket_index}-{name}",
+                    )
 
     def _add_glow(
         self,
@@ -373,6 +488,42 @@ class Village:
             ),
             f"roof-{layout.key}",
         )
+
+        ladder_cfg = _HOUSE_LADDERS.get(layout.key)
+        if ladder_cfg is not None:
+            side, along = ladder_cfg
+            wall_x = _HOUSE_WIDTH * 0.5
+            mount_offset = _ROOF_OVERHANG * 0.5 + _LADDER_PLANE_GAP
+            bx, by = _world(
+                (layout.x, layout.y),
+                layout.yaw,
+                side * (wall_x + mount_offset),
+                along,
+            )
+            yaw_rad = math.radians(layout.yaw)
+            outward = Vec3(
+                side * math.cos(yaw_rad),
+                side * math.sin(yaw_rad),
+                0.0,
+            )
+            lx, ly = _world(
+                (layout.x, layout.y),
+                layout.yaw,
+                side * (wall_x - _LADDER_LANDING_INSET),
+                along,
+            )
+            ladder = WallLadder(
+                key=layout.key,
+                base=Vec3(bx, by, 0.0),
+                outward=outward,
+                width=_LADDER_WIDTH,
+                bottom_z=0.0,
+                top_z=_ROOF_TOP,
+                landing=Vec3(lx, ly, _ROOF_TOP),
+                mount_offset=mount_offset,
+            )
+            self._ladders.append(ladder)
+            self._build_wall_ladder(ladder)
 
         self._box(
             house,
@@ -619,6 +770,22 @@ class Village:
         tower = NodePath("clock-tower")
         tower.set_pos(0.0, 15.5, 2.8)
         tower.reparent_to(self.root)
+
+        # Настенная лестница на восточной стене башни: ведёт с террасы (z=2.8)
+        # на снежную крышу (z=11.05); минуты висят вдоль полотна.
+        tower_mount = 0.4 + _LADDER_PLANE_GAP
+        tower_ladder = WallLadder(
+            key="clocktower",
+            base=Vec3(2.0 + tower_mount, 14.6, 2.8),
+            outward=Vec3(1.0, 0.0, 0.0),
+            width=_LADDER_WIDTH,
+            bottom_z=2.8,
+            top_z=11.05,
+            landing=Vec3(1.5, 14.6, 11.05),
+            mount_offset=tower_mount,
+        )
+        self._ladders.append(tower_ladder)
+        self._build_wall_ladder(tower_ladder)
 
         for row in range(8):
             for column in range(4):

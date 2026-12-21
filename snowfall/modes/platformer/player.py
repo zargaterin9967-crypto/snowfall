@@ -46,6 +46,8 @@ _LOG = logging.getLogger(__name__)
 _CROUCH_FALLBACK_DROP = 0.12
 _CROUCH_BLEND = 12.0
 _SEAT_BLEND = 12.0
+_CLIMB_BLEND = 14.0
+_CLIMB_ANIM_SPEED = 2.4
 # Имена скин-слотов, которые собираются процедурным снеговиком Тиком.
 _SNOWMAN_MODELS = frozenset({"snowman", "snowman-tick", "builtin:snowman", ""})
 
@@ -125,6 +127,8 @@ class Player:
         self._crouch = 0.0
         self._seated = False
         self._seat = 0.0
+        self._climbing = False
+        self._climb = 0.0
         self._sync_visual(spawn)
 
     # --- доступ для состояний/отладки --------------------------------------
@@ -154,6 +158,14 @@ class Player:
         self._seated = bool(seated)
 
     @property
+    def climbing(self) -> bool:
+        """Висит на настенной лестнице: физика ведёт по полотну вручную."""
+        return self._climbing
+
+    def set_climbing(self, climbing: bool) -> None:
+        self._climbing = bool(climbing)
+
+    @property
     def facing(self) -> float:
         """Сглаженное направление движения (H, градусы) для автодоворота камеры."""
         return self._facing
@@ -181,6 +193,51 @@ class Player:
     def after_physics(self) -> None:
         self.prev = self.curr
         self.curr = self.body.position
+
+    def place_climbing(
+        self,
+        position: Vec3,
+        facing: float,
+        vertical_speed: float,
+    ) -> None:
+        """Поставить капсулу на линию лестницы (без Bullet-коллизий)."""
+        self.prev = self.curr
+        self.curr = position
+        self.body.teleport(position)
+        self.state.velocity = Vec3(0.0, 0.0, vertical_speed)
+        self.state.grounded = False
+        self.state.crouching = False
+        self.state.jumps_used = 0
+        self.state.coyote = 0.0
+        self.state.buffer = 0.0
+        self.state.lockout = 0.0
+        self.state.jumped_this_tick = False
+        self.state.facing = facing
+        self._prev_vz = vertical_speed
+
+    def end_climb(
+        self,
+        position: Vec3,
+        *,
+        velocity: Vec3 | None = None,
+        grounded: bool = True,
+    ) -> None:
+        """Сойти с лестницы: вернуть капсулу в мир с нужной скоростью."""
+        self.set_climbing(False)
+        self.body.teleport(position)
+        self.prev = self.curr
+        self.curr = position
+        launch = velocity or Vec3()
+        self.state.velocity = launch
+        self.state.grounded = grounded
+        self.state.crouching = False
+        self.state.jumps_used = 0 if grounded else 1
+        self.state.coyote = self.config.coyote_time if grounded else 0.0
+        self.state.buffer = 0.0
+        self.state.lockout = 0.0
+        self.state.jumped_this_tick = False
+        self._was_grounded = grounded
+        self._prev_vz = launch.z
 
     def frame_update(
         self,
@@ -223,7 +280,9 @@ class Player:
         self._crouch += (target_crouch - self._crouch) * min(1.0, _CROUCH_BLEND * dt)
         target_seat = 1.0 if self._seated else 0.0
         self._seat += (target_seat - self._seat) * min(1.0, _SEAT_BLEND * dt)
-        speed_frac *= 1.0 - self._seat
+        target_climb = 1.0 if self._climbing else 0.0
+        self._climb += (target_climb - self._climb) * min(1.0, _CLIMB_BLEND * dt)
+        speed_frac *= (1.0 - self._seat) * (1.0 - self._climb)
 
         if self.rig is not None:
             self.rig.update(
@@ -233,6 +292,8 @@ class Player:
                 velocity.z,
                 crouch=self._crouch,
                 seated=self._seat,
+                climbing=self._climb,
+                climb_speed=velocity.z / _CLIMB_ANIM_SPEED,
             )
             target_bob = 0.0
             if grounded and speed_frac > 0.15:
@@ -352,6 +413,8 @@ class Player:
         self._crouch = 0.0
         self._seated = False
         self._seat = 0.0
+        self._climbing = False
+        self._climb = 0.0
         self.pivot.set_pos(0.0, 0.0, 0.0)
         self.pivot.set_p(0.0)
         self.pivot.set_scale(1.0)

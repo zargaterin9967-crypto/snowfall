@@ -34,7 +34,7 @@ from snowfall.modes.platformer.menu import MainMenuState
 from snowfall.modes.platformer.movement import MoveCommand, MoveConfig
 from snowfall.modes.platformer.player import Player, PlayerSkin
 from snowfall.modes.platformer.sled import SledRun
-from snowfall.modes.platformer.village import Npc
+from snowfall.modes.platformer.village import Npc, WallLadder
 
 __all__ = ["MainMenuState", "PlayState", "PauseState"]
 
@@ -44,6 +44,14 @@ _HINT = (
     "E — диалог / объект · Esc — пауза"
 )
 _RIDE_HINT = "A / D — рулить · Space — бубенцы · Esc — сойти с саней"
+_CLIMB_HINT = "W / S — вверх / вниз · Space — спрыгнуть · Esc — пауза"
+_CLIMB_SPEED = 2.4
+_CLIMB_JUMP_VELOCITY = 6.2
+_CLIMB_JUMP_OUTWARD = 3.2
+_CLIMB_COOLDOWN = 0.25
+_CLIMB_BOTTOM_GRAB = 0.90
+_CLIMB_TOP_GRAB = 1.15
+_CLIMB_AIR_GRAB = 0.58
 
 
 class PlayState(AppState):
@@ -96,6 +104,10 @@ class PlayState(AppState):
         self._sled_dock: Vec3 | None = None
         self._sled_markers: list[tuple[Any, Any]] = []
         self._dialogue_toast: str | None = None
+        # Настенная лестница: подъём/спуск по полотну с выходом на крышу.
+        self._climbing_ladder: WallLadder | None = None
+        self._climb_suppress_up = False
+        self._climb_cooldown = 0.0
         # Сколько секунд игрок стоит без ввода: камера ждёт и затем мягко
         # доворачивается за спину, не мешая движению боком (A/D).
         self._idle_time = 0.0
@@ -169,6 +181,9 @@ class PlayState(AppState):
         self._sled_dock = None
         self._sled_markers = []
         self._dialogue_toast = None
+        self._climbing_ladder = None
+        self._climb_suppress_up = False
+        self._climb_cooldown = 0.0
         self.services.events.subscribe(Footstep, self._on_footstep)
         self.services.events.subscribe(Jumped, self._on_jumped)
         self.services.events.subscribe(Landed, self._on_landed)
@@ -230,6 +245,9 @@ class PlayState(AppState):
         self._dialogue_toast = None
         self._nearby_npc = None
         self._nearby_interactable = None
+        self._climbing_ladder = None
+        self._climb_suppress_up = False
+        self._climb_cooldown = 0.0
         self._clear_sled_markers()
         self._sled = None
         self.services.events.unsubscribe(Footstep, self._on_footstep)
@@ -267,6 +285,8 @@ class PlayState(AppState):
         if self.player is None or self.level is None:
             return
         actions = self.services.actions
+        if self._climb_cooldown > 0.0:
+            self._climb_cooldown = max(0.0, self._climb_cooldown - dt)
 
         if self._dialogue_npc is not None:
             # В диалоге Тик стоит, а мир и физика продолжают тикать.
@@ -282,18 +302,22 @@ class PlayState(AppState):
             self._fixed_update_sled(dt)
             return
 
+        if self._climbing_ladder is not None:
+            self._fixed_update_climb(dt)
+            return
+
         interact_pressed = actions.take_pressed("interact")
+        if self._climb_cooldown <= 0.0:
+            ladder, from_top = self._ladder_grab()
+            if ladder is not None:
+                self._begin_climb(ladder, from_top=from_top)
+                self._fixed_update_climb(dt)
+                return
+
         self.player.tick(dt, self._command())
         self.services.physics.step(dt)
         self.player.after_physics()
-
-        for clock in self.level.fixed_update(self.player.position):
-            self.services.events.publish(
-                SnowflakeCollected(amount=clock.value, position=clock.pos)
-            )
-            self.player.puffs.burst(clock.pos)
-            if self.sfx is not None:
-                self.sfx.play("collect", volume=0.42, rate=1.25, jitter=0.05)
+        self._collect_clocks()
 
         if interact_pressed and self.player.grounded and self._dialogue_npc is None:
             npc = self.level.nearest_npc(self.player.position)
@@ -307,6 +331,7 @@ class PlayState(AppState):
         if (
             self._dialogue_npc is None
             and self._sled is None
+            and self._climbing_ladder is None
             and not self._won
             and self.level.complete
         ):
@@ -393,6 +418,10 @@ class PlayState(AppState):
             hint = _RIDE_HINT
             self._nearby_npc = None
             self._nearby_interactable = None
+        elif self._climbing_ladder is not None:
+            hint = _CLIMB_HINT
+            self._nearby_npc = None
+            self._nearby_interactable = None
         elif self._won:
             hint = ""
             self._nearby_npc = None
@@ -410,6 +439,13 @@ class PlayState(AppState):
             )
 
         if self.story is not None:
+            ladder_prompt = (
+                self._ladder_prompt()
+                if self._dialogue_npc is None
+                and self._sled is None
+                and self._climbing_ladder is None
+                else None
+            )
             if self._nearby_npc is not None and self._dialogue_npc is None:
                 self.story.set_prompt(
                     f"E — поговорить: {self._nearby_npc.name} · {self._nearby_npc.role}"
@@ -422,6 +458,8 @@ class PlayState(AppState):
                 self.story.set_prompt(
                     f"E — {self._nearby_interactable.label.lower()}"
                 )
+            elif ladder_prompt is not None:
+                self.story.set_prompt(ladder_prompt)
             else:
                 self.story.set_prompt(None)
 
@@ -603,6 +641,173 @@ class PlayState(AppState):
                 item.hide()
 
     # --- объекты на карте и мини-игра «Сани» --------------------------------
+
+    def _collect_clocks(self) -> None:
+        if self.player is None or self.level is None:
+            return
+        for clock in self.level.fixed_update(self.player.position):
+            self.services.events.publish(
+                SnowflakeCollected(amount=clock.value, position=clock.pos)
+            )
+            self.player.puffs.burst(clock.pos)
+            if self.sfx is not None:
+                self.sfx.play("collect", volume=0.42, rate=1.25, jitter=0.05)
+
+    def _wish(self) -> Vec3:
+        actions = self.services.actions
+        yaw = self.camera.yaw_radians if self.camera else 0.0
+        forward = Vec3(-math.sin(yaw), math.cos(yaw), 0.0)
+        right = Vec3(math.cos(yaw), math.sin(yaw), 0.0)
+        return (
+            forward * actions.axis("back", "forward")
+            + right * actions.axis("left", "right")
+        )
+
+    def _ladder_grab(self) -> tuple[WallLadder | None, bool]:
+        """Найти лестницу, за которую можно взяться при текущем вводе."""
+        if self.player is None or self.level is None:
+            return None, False
+        player = self.player
+        pos = player.position
+        half = player.body.half_height
+        feet = pos.z - half
+        wish = self._wish()
+        best: WallLadder | None = None
+        best_distance = 1e9
+        best_from_top = False
+        for ladder in self.level.ladders:
+            lx, ly = ladder.climb_xy
+            hdist = math.hypot(pos.x - lx, pos.y - ly)
+            inward = -(wish.x * ladder.outward.x + wish.y * ladder.outward.y)
+            outward = -inward
+            at_bottom = (
+                abs(feet - ladder.bottom_z) <= 0.50
+                and hdist <= _CLIMB_BOTTOM_GRAB
+                and inward >= 0.25
+            )
+            at_top = (
+                abs(feet - ladder.top_z) <= 0.45
+                and hdist <= _CLIMB_TOP_GRAB
+                and outward >= 0.25
+            )
+            airborne = (
+                not player.grounded
+                and ladder.bottom_z + 0.20 <= feet <= ladder.top_z - 0.15
+                and hdist <= _CLIMB_AIR_GRAB
+                and player.velocity.z <= 1.0
+            )
+            if not (at_bottom or at_top or airborne):
+                continue
+            if hdist < best_distance:
+                best = ladder
+                best_distance = hdist
+                best_from_top = at_top and not at_bottom
+        return best, best_from_top
+
+    def _begin_climb(self, ladder: WallLadder, *, from_top: bool) -> None:
+        player = self.player
+        if player is None:
+            return
+        self._climbing_ladder = ladder
+        self._climb_suppress_up = bool(from_top)
+        player.set_climbing(True)
+        half = player.body.half_height
+        feet = player.position.z - half
+        feet = max(ladder.bottom_z, min(ladder.top_z, feet))
+        position = ladder.climb_center(feet, half)
+        heading = ladder.heading
+        player.state.facing = heading
+        player.place_climbing(position, heading, 0.0)
+        player.snap_visual_facing(heading)
+        self._nearby_npc = None
+        self._nearby_interactable = None
+        if self.story is not None:
+            self.story.set_prompt(None)
+
+    def _leave_ladder(
+        self,
+        position: Vec3,
+        *,
+        velocity: Vec3 | None = None,
+        grounded: bool = True,
+    ) -> None:
+        self._climbing_ladder = None
+        self._climb_suppress_up = False
+        if self.player is not None:
+            self.player.end_climb(position, velocity=velocity, grounded=grounded)
+
+    def _fixed_update_climb(self, dt: float) -> None:
+        ladder = self._climbing_ladder
+        player = self.player
+        if ladder is None or player is None or self.level is None:
+            return
+        actions = self.services.actions
+        half = player.body.half_height
+        feet = player.position.z - half
+        vertical = actions.axis("back", "forward")
+        if self._climb_suppress_up:
+            # Подошли к лестнице с крыши и всё ещё держим «вперёд»: не
+            # выталкиваем себя обратно на крышу, пока клавишу не отпустят.
+            if vertical <= 0.0:
+                self._climb_suppress_up = False
+            else:
+                vertical = 0.0
+        if actions.take_pressed("jump"):
+            center = player.position
+            launch = Vec3(
+                ladder.outward.x * _CLIMB_JUMP_OUTWARD,
+                ladder.outward.y * _CLIMB_JUMP_OUTWARD,
+                _CLIMB_JUMP_VELOCITY,
+            )
+            self._leave_ladder(center, velocity=launch, grounded=False)
+            self._climb_cooldown = _CLIMB_COOLDOWN
+            return
+
+        climb_speed = _CLIMB_SPEED * vertical
+        new_feet = feet + climb_speed * dt
+        if new_feet >= ladder.top_z:
+            if vertical > 0.0:
+                landing = ladder.landing
+                self._leave_ladder(
+                    Vec3(landing.x, landing.y, landing.z + half),
+                    grounded=True,
+                )
+                return
+            new_feet = ladder.top_z
+            climb_speed = 0.0
+        elif new_feet <= ladder.bottom_z:
+            if vertical < 0.0:
+                x, y = ladder.climb_xy
+                self._leave_ladder(
+                    Vec3(x, y, ladder.bottom_z + half),
+                    grounded=True,
+                )
+                return
+            new_feet = ladder.bottom_z
+            climb_speed = 0.0
+
+        heading = ladder.heading
+        player.state.facing = heading
+        player.place_climbing(
+            ladder.climb_center(new_feet, half),
+            heading,
+            climb_speed,
+        )
+        self._collect_clocks()
+
+    def _ladder_prompt(self) -> str | None:
+        if self.player is None or self.level is None or not self.player.grounded:
+            return None
+        pos = self.player.position
+        feet = pos.z - self.player.body.half_height
+        for ladder in self.level.ladders:
+            lx, ly = ladder.climb_xy
+            hdist = math.hypot(pos.x - lx, pos.y - ly)
+            if abs(feet - ladder.bottom_z) <= 0.50 and hdist <= 1.05:
+                return "W — подняться по лестнице"
+            if abs(feet - ladder.top_z) <= 0.45 and hdist <= 1.35:
+                return "S — спуститься по лестнице"
+        return None
 
     def _notify(self, text: str, *, duration: float = 3.0) -> None:
         if self.toast is None or not text:
