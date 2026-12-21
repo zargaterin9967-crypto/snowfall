@@ -517,10 +517,16 @@ class Level:
         dt: float,
         player_position: Vec3 | None = None,
         dialogue_npc: Npc | None = None,
+        dialogue_side: float = 0.0,
     ) -> None:
         self._time += dt
         if self.village is not None:
-            self.village.frame_update(dt, player_position, dialogue_npc)
+            self.village.frame_update(
+                dt,
+                player_position,
+                dialogue_npc,
+                dialogue_side=dialogue_side,
+            )
         for clock in self._clocks:
             if clock.taken:
                 continue

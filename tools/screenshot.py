@@ -95,16 +95,19 @@ def main() -> int:
                 else 0
             )
             npc = npcs[index % len(npcs)]
-            # Тик стоит перед жителем, а камера чуть смещена вбок: иначе
-            # герой со спины закрывает собеседника. Житель поворачивается
-            # к Тику и жестикулирует в диалоге.
+            # Тик стоит перед жителем: камеру диалога PlayState сам ставит
+            # сбоку от пары и разворачивает обоих лицами в три четверти,
+            # так что подгонять yaw/дистанцию игровой камеры не нужно.
             play.player.respawn(Vec3(npc.pos.x - 0.35, npc.pos.y - 1.9, npc.pos.z))
-            play.camera.yaw = 40.0
-            play.camera.distance = 5.6
             play.camera.snap(play.player.position)
             play._start_dialogue(npc)
             for _ in range(14):
                 app.taskMgr.step()
+            if "--line" in sys.argv:
+                line = int(sys.argv[sys.argv.index("--line") + 1])
+                for _ in range(max(0, line)):
+                    play._advance_dialogue()
+                    app.taskMgr.step()
     elif wide and play is not None:
         play.camera.distance = 24.0
         play.camera.pitch = 38.0

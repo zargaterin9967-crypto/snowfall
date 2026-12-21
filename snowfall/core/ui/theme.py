@@ -41,6 +41,8 @@ __all__ = [
     "panel_texture",
     "hud_panel_texture",
     "hud_pill_texture",
+    "dialogue_backdrop_texture",
+    "keycap_texture",
     "button_texture",
     "button_textures",
     "snowflake_texture",
@@ -338,6 +340,75 @@ def hud_panel_texture(
                 blue,
                 (0.78 + 0.12 * t) * coverage,
             )
+    return _finish(image, name)
+
+
+@lru_cache(maxsize=2)
+def dialogue_backdrop_texture(
+    width: int = 32,
+    height: int = 256,
+    name: str = "dialogue-backdrop",
+) -> Texture:
+    """Нижний кинематографичный градиент под реплики диалога.
+
+    Полностью прозрачен сверху и плавно сгущается в тёмно-синюю ночь книзу:
+    текст читается даже на ярком снегу, но кадр не перекрыт коробкой-плашкой.
+    """
+    image = PNMImage(width, height, 4)
+    top = _linear((0.016, 0.040, 0.090))
+    bottom = _linear((0.006, 0.016, 0.044))
+    for y in range(height):
+        t = y / max(height - 1, 1)
+        # Быстрый, но мягкий набор плотности в нижней трети: к строке с
+        # именем фон уже почти непрозрачный, поэтому текст читается на
+        # любом ярком фоне, а верх кадра остаётся открытым.
+        ramp = min(1.0, max(0.0, (t - 0.06) / 0.46))
+        eased = ramp * ramp * (3.0 - 2.0 * ramp)
+        alpha = 0.95 * eased
+        mix = min(1.0, max(0.0, (t - 0.50) / 0.50))
+        red = top[0] + (bottom[0] - top[0]) * mix
+        green = top[1] + (bottom[1] - top[1]) * mix
+        blue = top[2] + (bottom[2] - top[2]) * mix
+        for x in range(width):
+            image.set_xel_a(x, y, red, green, blue, alpha)
+    return _finish(image, name)
+
+
+@lru_cache(maxsize=2)
+def keycap_texture(
+    width: int = 72,
+    height: int = 72,
+    name: str = "keycap",
+) -> Texture:
+    """Светлая «клавиша» с голубым кантом для подсказок управления."""
+    image = PNMImage(width, height, 4)
+    radius = height * 0.30
+    top = _linear((0.985, 0.995, 1.0))
+    bottom = _linear((0.760, 0.860, 0.955))
+    edge = _linear((0.44, 0.66, 0.88))
+    for y in range(height):
+        t = 1.0 - y / max(height - 1, 1)
+        for x in range(width):
+            distance = _rounded_distance(
+                x + 0.5, y + 0.5, width, height, radius
+            )
+            coverage = max(0.0, min(1.0, 0.5 - distance))
+            if coverage <= 0.0:
+                image.set_xel_a(x, y, 0.0, 0.0, 0.0, 0.0)
+                continue
+            red = bottom[0] + (top[0] - bottom[0]) * t
+            green = bottom[1] + (top[1] - bottom[1]) * t
+            blue = bottom[2] + (top[2] - bottom[2]) * t
+            rim = max(0.0, 1.0 - abs(distance + 1.8) / 2.0)
+            red += edge[0] * rim * 0.34
+            green += edge[1] * rim * 0.34
+            blue += edge[2] * rim * 0.34
+            # Нижняя грань клавиши чуть темнее — читается как объём.
+            shade = max(0.0, (0.22 - t) / 0.22)
+            red *= 1.0 - 0.14 * shade
+            green *= 1.0 - 0.10 * shade
+            blue *= 1.0 - 0.06 * shade
+            image.set_xel_a(x, y, red, green, blue, 0.97 * coverage)
     return _finish(image, name)
 
 

@@ -22,6 +22,7 @@ from panda3d.core import (
 from panda3d.core import Vec3 as PandaVec3
 
 from snowfall.core.app.services import Services
+from snowfall.core.camera.dialogue import DIALOGUE_FACE_CHEAT
 from snowfall.core.math.vec3 import Vec3
 from snowfall.core.render.graybox import (
     make_blob_shadow,
@@ -813,6 +814,8 @@ class Village:
         dt: float,
         player_position: Vec3 | None = None,
         dialogue_npc: Npc | None = None,
+        *,
+        dialogue_side: float = 0.0,
     ) -> None:
         self._time += dt
         time = self._time
@@ -853,12 +856,26 @@ class Village:
                 player_xy=target_xy,
                 dialogue=talking,
             )
-            self._apply_npc_pose(npc, pose, dt)
+            heading = pose.heading
+            if talking and dialogue_side:
+                # Лёгкий доворот к диалоговой камере: в боковом плане
+                # видно лицо жителя, а не ребро головы.
+                heading = (
+                    pose.heading - dialogue_side * DIALOGUE_FACE_CHEAT
+                ) % 360.0
+            self._apply_npc_pose(npc, pose, dt, heading=heading)
 
-    def _apply_npc_pose(self, npc: Npc, pose: NpcPose, dt: float) -> None:
+    def _apply_npc_pose(
+        self,
+        npc: Npc,
+        pose: NpcPose,
+        dt: float,
+        *,
+        heading: float | None = None,
+    ) -> None:
         npc.pos = Vec3(pose.x, pose.y, 0.0)
         npc.root.set_pos(pose.x, pose.y, 0.0)
-        npc.root.set_h(pose.heading)
+        npc.root.set_h(pose.heading if heading is None else heading)
         if npc.shadow is not None:
             npc.shadow.set_pos(pose.x, pose.y, 0.018)
         if npc.rig is None:

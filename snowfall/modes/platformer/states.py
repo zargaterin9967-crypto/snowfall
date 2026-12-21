@@ -9,6 +9,7 @@ from typing import Any
 from snowfall.core.app.services import Services
 from snowfall.core.app.states import AppState
 from snowfall.core.audio.sfx import Sfx
+from snowfall.core.camera.dialogue import DIALOGUE_FACE_CHEAT, DialogueCamera
 from snowfall.core.camera.follow import CameraConfig, FollowCamera
 from snowfall.core.camera.fov import apply_base_fov
 from snowfall.core.events.bus import (
@@ -71,6 +72,7 @@ class PlayState(AppState):
         self.level: Level | None = None
         self.player: Player | None = None
         self.camera: FollowCamera | None = None
+        self.dialogue_camera: DialogueCamera | None = None
         self.hud: Hud | None = None
         self.story: StoryOverlay | None = None
         self.sky: object | None = None
@@ -129,6 +131,10 @@ class PlayState(AppState):
         )
         self.camera.snap(self.player.position)
         self._snap_player_to_camera()
+        self.dialogue_camera = DialogueCamera(
+            self.base.camera,
+            obstruction=self.services.physics.ray_fraction,
+        )
         self.hud = Hud(
             self.base,
             self.services.font,
@@ -218,6 +224,7 @@ class PlayState(AppState):
         if self.sky is not None:
             self.sky.remove_node()  # type: ignore[attr-defined]
             self.sky = None
+        self.dialogue_camera = None
 
     # --- симуляция ----------------------------------------------------------
 
@@ -272,16 +279,55 @@ class PlayState(AppState):
         if not self._won:
             self.elapsed += dt
 
-        self._update_camera(dt)
+        if (
+            self._dialogue_npc is not None
+            and self.dialogue_camera is not None
+            and self.player is not None
+        ):
+            self.dialogue_camera.update(
+                dt,
+                self.player.position,
+                self._dialogue_npc.pos,
+                facing=self.player.facing,
+            )
+        else:
+            self._update_camera(dt)
         view_yaw = (
             self.camera.yaw
             if self.camera is not None and self.camera.config.front_view
             else None
         )
-        self.player.frame_update(dt, alpha, view_yaw=view_yaw)
+        face_heading = None
+        dialogue_side = 0.0
+        if self._dialogue_npc is not None:
+            dx = self._dialogue_npc.pos.x - self.player.position.x
+            dy = self._dialogue_npc.pos.y - self.player.position.y
+            if math.hypot(dx, dy) > 0.05:
+                # Лёгкий доворот к камере, чтобы сбоку были видны лица,
+                # а не рёбра блоки-голов.
+                dialogue_side = (
+                    self.dialogue_camera.side
+                    if self.dialogue_camera is not None
+                    else 0.0
+                )
+                face_heading = (
+                    math.degrees(math.atan2(-dx, dy))
+                    + dialogue_side * DIALOGUE_FACE_CHEAT
+                )
+        self.player.frame_update(
+            dt,
+            alpha,
+            view_yaw=view_yaw,
+            face_heading=face_heading,
+        )
         if self.sky is not None:
             follow_sky(self.sky, self.base.camera)  # type: ignore[arg-type]
-        self.level.frame_update(dt, self.player.position, self._dialogue_npc)
+        self.level.frame_update(
+            dt,
+            self.player.position,
+            self._dialogue_npc,
+            dialogue_side,
+        )
         if self.snow is not None:
             self.snow.update(dt, self.player.position)
 
@@ -491,8 +537,30 @@ class PlayState(AppState):
         if self.hud is not None:
             self.hud.set_visible(False)
         self.story.set_prompt(None)
-        self.story.set_caption(f"{npc.name} · {npc.role}", npc.lines[0])
+        self._show_dialogue_line()
         self.story.show()
+        if self.dialogue_camera is not None and self.player is not None:
+            self.dialogue_camera.begin(
+                self.player.position,
+                npc.pos,
+                facing=self.player.facing,
+            )
+
+    def _show_dialogue_line(self) -> None:
+        npc = self._dialogue_npc
+        if npc is None or self.story is None:
+            return
+        total = len(npc.lines)
+        if total <= 0:
+            return
+        index = max(0, min(self._dialogue_line, total - 1))
+        self.story.set_dialogue(
+            npc.name,
+            npc.role,
+            npc.lines[index],
+            index=index,
+            total=total,
+        )
 
     def _advance_dialogue(self) -> None:
         npc = self._dialogue_npc
@@ -502,14 +570,18 @@ class PlayState(AppState):
         if self._dialogue_line >= len(npc.lines):
             self._close_dialogue()
             return
-        self.story.set_caption(
-            f"{npc.name} · {npc.role}",
-            npc.lines[self._dialogue_line],
-        )
+        self._show_dialogue_line()
 
     def _close_dialogue(self) -> None:
         self._dialogue_npc = None
         self._dialogue_line = 0
+        if self.dialogue_camera is not None:
+            self.dialogue_camera.end()
+        # После диалогового плана возвращаем игровую камеру за спину Тика.
+        if self.camera is not None and self.player is not None:
+            self.camera.snap(self.player.position)
+            self._snap_player_to_camera()
+            self._idle_time = 0.0
         if self.story is not None:
             self.story.hide()
             self.story.set_prompt(None)

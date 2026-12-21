@@ -164,16 +164,23 @@ class Player:
         alpha: float,
         *,
         view_yaw: float | None = None,
+        face_heading: float | None = None,
     ) -> None:
         a = min(max(alpha, 0.0), 1.0)
         self._sync_visual(self.prev.lerp(self.curr, a))
-        self._animate(dt, view_yaw=view_yaw)
+        self._animate(dt, view_yaw=view_yaw, face_heading=face_heading)
         self.puffs.update(dt)
         self._update_shadow()
 
     # --- анимация -----------------------------------------------------------
 
-    def _animate(self, dt: float, *, view_yaw: float | None = None) -> None:
+    def _animate(
+        self,
+        dt: float,
+        *,
+        view_yaw: float | None = None,
+        face_heading: float | None = None,
+    ) -> None:
         velocity = self.state.velocity
         speed = math.hypot(velocity.x, velocity.y)
         run_speed = max(self.config.run_speed, 1e-6)
@@ -241,10 +248,14 @@ class Player:
         # Вид со спины: модель смотрит туда, куда движется персонаж.
         # В front-view (view_yaw задан) — всегда лицом к камере: движение
         # остаётся обычным (W — вглубь кадра, A/D — боком), а игрок видит
-        # лицо Тика.
-        target_visual = (
-            self._facing if view_yaw is None else (view_yaw + 180.0) % 360.0
-        )
+        # лицо Тика. В диалоге (face_heading) Тик поворачивается к жителю,
+        # чтобы боковая камера показала его лицо, а не затылок.
+        if face_heading is not None:
+            target_visual = face_heading % 360.0
+        elif view_yaw is None:
+            target_visual = self._facing
+        else:
+            target_visual = (view_yaw + 180.0) % 360.0
         vdelta = ((target_visual - self._visual_facing + 180.0) % 360.0) - 180.0
         self._visual_facing = (self._visual_facing + vdelta * turn) % 360.0
         self.visual.set_h(self._visual_facing)
