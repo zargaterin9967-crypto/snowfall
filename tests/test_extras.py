@@ -255,6 +255,8 @@ def test_sled_minigame_start_ride_and_finish(extras_app: SnowfallApp) -> None:
     start = play.player.position
     play._interact(play._nearby_interactable)
     assert play._sled is not None
+    assert play.player.seated is True
+    assert play.level.reindeer_node is not None
     assert len(play._sled_markers) == play._sled.total
     for _ in range(90):
         app.taskMgr.step()
@@ -267,8 +269,33 @@ def test_sled_minigame_start_ride_and_finish(extras_app: SnowfallApp) -> None:
     assert play._nearby_interactable is None
     assert play.story is not None and play.story._prompt_text is None
 
+    # Тик сидит: ноги вытянуты вперёд и не шагают.
+    assert play.player.rig is not None
+    leg_left = play.player.model.find("**/leg-left")
+    leg_right = play.player.model.find("**/leg-right")
+    assert leg_left.get_p() < -70.0
+    assert leg_right.get_p() < -70.0
+    left_pitch = leg_left.get_p()
+    right_pitch = leg_right.get_p()
+    for _ in range(20):
+        app.taskMgr.step()
+    assert leg_left.get_p() == pytest.approx(left_pitch, abs=0.01)
+    assert leg_right.get_p() == pytest.approx(right_pitch, abs=0.01)
+
+    # Олень припряжён спереди и едет вместе с санями.
+    heading = math.radians(play._sled.heading)
+    forward = (-math.sin(heading), math.cos(heading))
+    sled_pos = play.level.sled_node.get_pos()
+    deer_pos = play.level.reindeer_node.get_pos()
+    dx = deer_pos.x - sled_pos.x
+    dy = deer_pos.y - sled_pos.y
+    ahead = dx * forward[0] + dy * forward[1]
+    assert ahead == pytest.approx(1.30, abs=0.15)
+    assert math.hypot(dx, dy) < 1.6
+
     play._finish_sled(completed=True)
     assert play._sled is None
+    assert play.player.seated is False
     assert play._sled_markers == []
     assert play.level.ridden is True
     assert play.toast is not None and "Задание выполнено" in play.toast.text
@@ -276,6 +303,13 @@ def test_sled_minigame_start_ride_and_finish(extras_app: SnowfallApp) -> None:
     assert play.level.sled_node is not None
     home = play.level.sled_node.get_pos()
     assert math.hypot(home.x - dock.x, home.y - dock.y) < 0.05
+    deer_home = play.level.reindeer_node.get_pos()
+    assert math.hypot(deer_home.x - home.x, deer_home.y - home.y) == pytest.approx(
+        1.14, abs=0.15
+    )
+    assert play.level.reindeer_node.get_h() == pytest.approx(
+        play.level._sled_home_yaw
+    )
     assert math.hypot(
         play.player.position.x - dock.x, play.player.position.y - dock.y
     ) < 0.5

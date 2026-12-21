@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +44,10 @@ _INTERACT_HEIGHT = 1.5
 _CLOCK_RADIUS = 0.38
 _CLOCK_BOB = 0.09
 _SLED_RIDE_SCALE = 1.25
+# Олень-тягач саней: модель нормализована по высоте 1.3, длина по Y ~1.24 м.
+_SLED_LENGTH = 1.0
+_REINDEER_HALF_LENGTH = 0.62
+_REINDEER_GAP = 0.16
 _CLOCK_SWAY = 0.025
 _CLOCK_SPIN = 34.0  # градусов в секунду: часики не мелькают, а показывают лицо
 _CLOCK_PULSE = 0.04
@@ -414,6 +418,11 @@ class Level:
         self._sled_home_yaw = 0.0
         self._sled_home_scale = 1.0
         self.sled_dock: Vec3 | None = None
+        self.reindeer_node: NodePath | None = None
+        self._reindeer_shadow: NodePath | None = None
+        self._reindeer_home = Vec3()
+        self._reindeer_home_yaw = 0.0
+        self._reindeer_home_scale = 1.0
         self._time = 0.0
         self.village: Village | None = None
 
@@ -461,18 +470,91 @@ class Level:
             for task in self.spec.tasks
         )
 
-    def mount_sled(self, position: Vec3, heading: float) -> None:
-        """Поставить сани под Тика на время заезда."""
+    def _harness_offset(self, sled_scale: float) -> float:
+        """Расстояние от центра саней до центра оленя впереди."""
+        return (
+            0.5 * _SLED_LENGTH * sled_scale
+            + _REINDEER_HALF_LENGTH * self._reindeer_home_scale
+            - _REINDEER_GAP
+        )
+
+    def _place_reindeer(self, position: Vec3, yaw: float) -> None:
+        if self.reindeer_node is None:
+            return
+        self.reindeer_node.set_pos(position.x, position.y, position.z + 0.015)
+        self.reindeer_node.set_h(yaw)
+        if self._reindeer_shadow is not None:
+            self._reindeer_shadow.set_pos(
+                position.x, position.y, position.z + 0.012
+            )
+
+    def _harness_reindeer(self) -> None:
+        """Припрячь оленя к саням: он стоит впереди и едет вместе с ними."""
         if self.sled_node is None:
             return
-        self.sled_node.set_scale(self._sled_home_scale * _SLED_RIDE_SCALE)
+        if self.reindeer_node is None:
+            path = (
+                self.services.config.content_dir
+                / "models"
+                / "props"
+                / "reindeer.bam"
+            )
+            try:
+                node = load_model(self.services.loader, path, target_height=1.3)
+            except ModelError as exc:
+                _LOG.warning("олень для саней пропущен: %s", exc)
+                return
+            node.set_scale(1.0)
+            node.reparent_to(self.services.render)
+            self._visuals.append(node)
+            shadow = make_blob_shadow(self.services.loader, 0.55)
+            shadow.reparent_to(self.services.render)
+            self._visuals.append(shadow)
+            self.reindeer_node = node
+            self._reindeer_shadow = shadow
+            self._reindeer_home_scale = 1.0
+        # Модели саней и оленя смотрят в локальный -Y: при H=yaw
+        # направление «вперёд» — (sin yaw, -cos yaw).
+        rad = math.radians(self._sled_home_yaw)
+        offset = self._harness_offset(self._sled_home_scale)
+        self._reindeer_home = Vec3(
+            self._sled_home.x + math.sin(rad) * offset,
+            self._sled_home.y - math.cos(rad) * offset,
+            self._sled_home.z,
+        )
+        self._reindeer_home_yaw = self._sled_home_yaw
+        self._place_reindeer(self._reindeer_home, self._reindeer_home_yaw)
+        # Интерактивный олень теперь стоит в упряжке у саней.
+        self._interactables = [
+            replace(item, pos=self._reindeer_home)
+            if item.target == "reindeer"
+            else item
+            for item in self._interactables
+        ]
+
+    def mount_sled(self, position: Vec3, heading: float) -> None:
+        """Поставить сани под Тика и оленя впереди на время заезда."""
+        if self.sled_node is None:
+            return
+        scale = self._sled_home_scale * _SLED_RIDE_SCALE
+        self.sled_node.set_scale(scale)
         self.sled_node.set_pos(position.x, position.y, position.z + 0.015)
-        self.sled_node.set_h(heading)
+        self.sled_node.set_h(heading + 180.0)
         if self._sled_shadow is not None:
             self._sled_shadow.set_pos(position.x, position.y, position.z + 0.012)
+        rad = math.radians(heading)
+        offset = self._harness_offset(scale)
+        self._place_reindeer(
+            Vec3(
+                position.x - math.sin(rad) * offset,
+                position.y + math.cos(rad) * offset,
+                position.z,
+            ),
+            heading + 180.0,
+        )
 
     def park_sled(self) -> None:
-        """Вернуть сани на место у ёлки после заезда."""
+        """Вернуть сани и оленя на место у ёлки после заезда."""
         if self.sled_node is None:
             return
         self.sled_node.set_scale(self._sled_home_scale)
@@ -484,6 +566,7 @@ class Level:
             self._sled_shadow.set_pos(
                 self._sled_home.x, self._sled_home.y, self._sled_home.z + 0.012
             )
+        self._place_reindeer(self._reindeer_home, self._reindeer_home_yaw)
 
     def mark_talked(self, npc_key: str) -> tuple[str, ...]:
         """Отметить разговор; вернуть подписи новых выполненных задач."""
@@ -667,6 +750,13 @@ class Level:
                 self._sled_home_scale = node.get_scale().z
                 self.sled_dock = Vec3(prop.pos.x, prop.pos.y, prop.pos.z)
 
+            if prop.model == "reindeer":
+                self.reindeer_node = node
+                self._reindeer_shadow = shadow
+                self._reindeer_home = Vec3(prop.pos.x, prop.pos.y, prop.pos.z)
+                self._reindeer_home_yaw = prop.yaw
+                self._reindeer_home_scale = node.get_scale().z
+
             if prop.model.startswith("tree-decorated"):
                 # Нарядная ёлка: тёплый свет и цветные ореолы-игрушки по кроне.
                 height = prop.height or 3.0
@@ -737,6 +827,8 @@ class Level:
                 glow.set_pos(prop.pos.x, prop.pos.y, prop.pos.z + 1.12)
                 glow.reparent_to(self.services.render)
                 self._visuals.append(glow)
+
+        self._harness_reindeer()
 
     def fixed_update(self, player_position: Vec3) -> list[_ClockPickup]:
         self._last_player_pos = player_position

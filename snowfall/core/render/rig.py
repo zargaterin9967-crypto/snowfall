@@ -36,6 +36,12 @@ _CROUCH_ARM = -10.0  # руки чуть вперёд для баланса
 _CROUCH_BOB = 0.03  # дополнительное проседание торса
 _CROUCH_LEG_SCALE = 0.30  # насколько укорачиваются ноги в приседе
 _SMOOTHING = 14.0
+# Езда на санях: ноги вытянуты вперёд и неподвижны, руки держат вожжи.
+_SEAT_LEG = -80.0  # градусов: бёдра подняты вперёд
+_SEAT_ARM = -50.0  # руки вперёд к вожжам
+_SEAT_ARM_SPREAD = 9.0
+_SEAT_TORSO = 4.0  # лёгкий наклон корпуса вперёд
+_SEAT_BOB = -0.06  # торс чуть опускается на сиденье
 
 # Живые жесты для NPC: подъём правой руки, болтовня руками, наклон головы.
 _WAVE_ROLL = 112.0  # градусов: рука поднята вверх-в сторону
@@ -118,6 +124,7 @@ class BlockyRig:
         look: float = 0.0,
         look_pitch: float = 0.0,
         tilt: float = 0.0,
+        seated: float = 0.0,
     ) -> None:
         """Продвинуть фазу и плавно подвести суставы к целевой позе.
 
@@ -159,6 +166,7 @@ class BlockyRig:
             look_pitch=look_pitch,
             tilt=tilt,
         )
+        targets = self._with_seated(targets, seated)
         k = 1.0 - math.exp(-_SMOOTHING * dt)
         self._apply(targets, k)
 
@@ -177,6 +185,7 @@ class BlockyRig:
         look: float = 0.0,
         look_pitch: float = 0.0,
         tilt: float = 0.0,
+        seated: float = 0.0,
     ) -> None:
         """Мгновенно поставить позу — для скриншотов и контактных листов."""
         self.phase = phase
@@ -200,6 +209,7 @@ class BlockyRig:
             look_pitch=look_pitch,
             tilt=tilt,
         )
+        targets = self._with_seated(targets, seated)
         self._apply(targets, 1.0)
 
     # --- целевые позы -------------------------------------------------------
@@ -274,6 +284,26 @@ class BlockyRig:
         result["torso_p"] += _CROUCH_LEAN * crouch
         result["bob"] -= _CROUCH_BOB * crouch
         result["leg_scale"] = 1.0 - _CROUCH_LEG_SCALE * crouch
+        return result
+
+    def _with_seated(self, targets: dict[str, float], amount: float) -> dict[str, float]:
+        """Поза ездока: ноги вперёд и зафиксированы, руки на вожжах."""
+        seat = _clamp(amount, 0.0, 1.0)
+        if seat <= 1e-4:
+            return targets
+        result = dict(targets)
+        result["leg_l"] = result["leg_l"] * (1.0 - seat) + _SEAT_LEG * seat
+        result["leg_r"] = result["leg_r"] * (1.0 - seat) + _SEAT_LEG * seat
+        result["arm_l"] = result["arm_l"] * (1.0 - seat) + _SEAT_ARM * seat
+        result["arm_r"] = result["arm_r"] * (1.0 - seat) + _SEAT_ARM * seat
+        result["arm_lr"] = result.get("arm_lr", 0.0) * (1.0 - seat) - _SEAT_ARM_SPREAD * seat
+        result["arm_rr"] = result.get("arm_rr", 0.0) * (1.0 - seat) + _SEAT_ARM_SPREAD * seat
+        result["torso_p"] = result["torso_p"] * (1.0 - seat) + _SEAT_TORSO * seat
+        result["torso_h"] *= 1.0 - seat
+        result["torso_r"] *= 1.0 - seat
+        result["head_h"] *= 1.0 - seat
+        result["head_r"] *= 1.0 - seat
+        result["bob"] = result["bob"] * (1.0 - seat) + _SEAT_BOB * seat
         return result
 
     def _with_expression(

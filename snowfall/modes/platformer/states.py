@@ -635,6 +635,7 @@ class PlayState(AppState):
         if self.story is not None:
             self.story.set_prompt(None)
         self._build_sled_markers()
+        self.player.set_seated(True)
         self.player.snap_visual_facing(self._sled.heading)
         if self.sfx is not None:
             self.sfx.play("collect", volume=0.30, rate=1.45, jitter=0.04)

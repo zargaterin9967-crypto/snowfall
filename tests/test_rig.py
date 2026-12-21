@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+import pytest
 from panda3d.core import NodePath
 
 from snowfall.core.render.rig import BlockyRig
@@ -163,3 +164,24 @@ def test_expression_wave_talk_look_and_activity() -> None:
     rig.update(0.1, 0.0, True, wave=1.0)
     rig.update(0.5, 0.0, True, wave=1.0)
     assert arm_right.get_r() > 60.0
+
+
+def test_seated_pose_extends_legs_and_keeps_them_still() -> None:
+    model = _fake_character()
+    rig = BlockyRig.create(model)
+    assert rig is not None
+
+    rig.pose(phase=0.0, speed_frac=0.0, grounded=True, seated=1.0)
+    leg_left = model.find("**/leg-left")
+    leg_right = model.find("**/leg-right")
+    arm_left = model.find("**/arm-left")
+    assert leg_left.get_p() == pytest.approx(-80.0)
+    assert leg_right.get_p() == pytest.approx(-80.0)
+    assert arm_left.get_p() < -40.0
+    assert rig.torso.get_z() < 0.7 - 0.05
+
+    # Даже при ненулевой скорости шаг не включается: ноги зафиксированы.
+    rig.update(0.5, 1.0, True, seated=1.0)
+    rig.update(0.5, 1.0, True, seated=1.0)
+    assert leg_left.get_p() == pytest.approx(-80.0)
+    assert leg_right.get_p() == pytest.approx(-80.0)

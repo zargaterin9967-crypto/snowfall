@@ -45,6 +45,7 @@ _LOG = logging.getLogger(__name__)
 # поэтому это визуальный режим, а не проход под низкими препятствиями.
 _CROUCH_FALLBACK_DROP = 0.12
 _CROUCH_BLEND = 12.0
+_SEAT_BLEND = 12.0
 # Имена скин-слотов, которые собираются процедурным снеговиком Тиком.
 _SNOWMAN_MODELS = frozenset({"snowman", "snowman-tick", "builtin:snowman", ""})
 
@@ -122,6 +123,8 @@ class Player:
         self._prev_vz = 0.0
         self._squash = 0.0
         self._crouch = 0.0
+        self._seated = False
+        self._seat = 0.0
         self._sync_visual(spawn)
 
     # --- доступ для состояний/отладки --------------------------------------
@@ -141,6 +144,14 @@ class Player:
     @property
     def crouching(self) -> bool:
         return self.state.crouching
+
+    @property
+    def seated(self) -> bool:
+        """Едет на санях: ноги вытянуты вперёд и не шагают."""
+        return self._seated
+
+    def set_seated(self, seated: bool) -> None:
+        self._seated = bool(seated)
 
     @property
     def facing(self) -> float:
@@ -210,9 +221,19 @@ class Player:
 
         target_crouch = 1.0 if self.state.crouching else 0.0
         self._crouch += (target_crouch - self._crouch) * min(1.0, _CROUCH_BLEND * dt)
+        target_seat = 1.0 if self._seated else 0.0
+        self._seat += (target_seat - self._seat) * min(1.0, _SEAT_BLEND * dt)
+        speed_frac *= 1.0 - self._seat
 
         if self.rig is not None:
-            self.rig.update(dt, speed_frac, grounded, velocity.z, crouch=self._crouch)
+            self.rig.update(
+                dt,
+                speed_frac,
+                grounded,
+                velocity.z,
+                crouch=self._crouch,
+                seated=self._seat,
+            )
             target_bob = 0.0
             if grounded and speed_frac > 0.15:
                 step = int(self.rig.phase / math.pi)
@@ -329,6 +350,8 @@ class Player:
         self._prev_vz = 0.0
         self._squash = 0.0
         self._crouch = 0.0
+        self._seated = False
+        self._seat = 0.0
         self.pivot.set_pos(0.0, 0.0, 0.0)
         self.pivot.set_p(0.0)
         self.pivot.set_scale(1.0)
