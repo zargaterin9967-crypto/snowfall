@@ -36,6 +36,7 @@ from snowfall.core.render.materials import (
 )
 from snowfall.core.render.models import ModelError, load_model
 from snowfall.core.render.rig import BlockyRig
+from snowfall.modes.platformer.npc import NpcBrain, NpcConfig, NpcPose
 
 __all__ = ["Village", "Npc"]
 
@@ -69,6 +70,8 @@ class _HouseLayout:
     npc_role: str
     npc_pos: tuple[float, float]
     npc_heading: float
+    npc_route: tuple[tuple[float, float], ...]
+    npc_activity: str
     lines: tuple[str, ...]
 
 
@@ -82,6 +85,8 @@ class Npc:
     rig: BlockyRig | None
     lines: tuple[str, ...]
     phase: float = 0.0
+    brain: NpcBrain | None = None
+    shadow: NodePath | None = None
 
 
 @dataclass(slots=True)
@@ -116,6 +121,14 @@ _HOUSES: tuple[_HouseLayout, ...] = (
         npc_role="пекарь",
         npc_pos=(-4.5, -9.4),
         npc_heading=-75.0,
+        # Маршрут перед пекарней: не задевает столб у крыльца и ледяную площадку.
+        npc_route=(
+            (-4.5, -9.4),
+            (-3.4, -9.8),
+            (-3.6, -10.8),
+            (-4.6, -10.3),
+        ),
+        npc_activity="knead",
         lines=(
             "Тик, миленький! Вьюга так закружила двор, что с башни слетели все минуты.",
             "Я нашла одни часики прямо в тесте — холодные, даже печь их не растопила! "
@@ -134,6 +147,15 @@ _HOUSES: tuple[_HouseLayout, ...] = (
         npc_role="механик",
         npc_pos=(6.0, -0.6),
         npc_heading=120.0,
+        # Гриша обходит крыльцо мастерской и не заходит на ящики у стены.
+        npc_route=(
+            (6.0, -0.6),
+            (4.9, -0.2),
+            (4.4, -1.3),
+            (4.8, -1.9),
+            (5.5, -1.3),
+        ),
+        npc_activity="tinker",
         lines=(
             "Часы встали ровно в 23:48. Шестерёнки целы, а вот двенадцати минутных "
             "часиков не хватает.",
@@ -153,6 +175,16 @@ _HOUSES: tuple[_HouseLayout, ...] = (
         npc_role="почтальон",
         npc_pos=(-5.8, 2.6),
         npc_heading=-135.0,
+        # У почты узкий угол между домом и ступенями площади: Полина гуляет
+        # по юго-западной стороне, не упираясь в стены.
+        npc_route=(
+            (-5.8, 2.6),
+            (-6.7, 2.1),
+            (-6.3, 1.2),
+            (-5.0, 1.4),
+            (-4.9, 2.4),
+        ),
+        npc_activity="sort",
         lines=(
             "Последнее письмо Деду Морозу готово, но отправить его можно только "
             "после боя курантов.",
@@ -189,6 +221,10 @@ class Village:
         self._smoke: list[_Smoke] = []
         self._npcs: list[Npc] = []
         self._time = 0.0
+        npc_section = self.services.tuning.section("platformer").get("npcs")
+        self._npc_config = NpcConfig.from_mapping(
+            npc_section if isinstance(npc_section, dict) else None
+        )
 
     @property
     def npcs(self) -> tuple[Npc, ...]:
@@ -733,6 +769,13 @@ class Village:
             shadow = make_blob_shadow(self.services.loader, 0.44)
             shadow.set_pos(layout.npc_pos[0], layout.npc_pos[1], 0.018)
             shadow.reparent_to(self.root)
+            brain = NpcBrain(
+                key=layout.key,
+                route=layout.npc_route,
+                heading=layout.npc_heading,
+                activity_style=layout.npc_activity,
+                config=self._npc_config,
+            )
             self._npcs.append(
                 Npc(
                     key=layout.key,
@@ -743,6 +786,8 @@ class Village:
                     rig=rig,
                     lines=layout.lines,
                     phase=index * 1.7,
+                    brain=brain,
+                    shadow=shadow,
                 )
             )
 
@@ -763,7 +808,12 @@ class Village:
                 best_distance = distance
         return best
 
-    def frame_update(self, dt: float) -> None:
+    def frame_update(
+        self,
+        dt: float,
+        player_position: Vec3 | None = None,
+        dialogue_npc: Npc | None = None,
+    ) -> None:
         self._time += dt
         time = self._time
         for glow in self._glows:
@@ -781,9 +831,50 @@ class Village:
             smoke.node.set_scale(scale)
             alpha = (1.0 - progress) ** 1.35 * 0.40
             smoke.node.set_color(0.78, 0.86, 0.98, alpha)
+
+        # Жители реагируют только на игрока на том же уровне по высоте:
+        # с крыши или террасы они не машут.
+        player_xy: tuple[float, float] | None = None
+        if player_position is not None and abs((player_position.z - 0.9) - 0.0) <= 1.3:
+            player_xy = (player_position.x, player_position.y)
+
         for npc in self._npcs:
-            if npc.rig is not None:
-                npc.rig.update(dt, 0.0, True)
+            brain = npc.brain
+            if brain is None:
+                if npc.rig is not None:
+                    npc.rig.update(dt, 0.0, True)
+                continue
+            talking = npc is dialogue_npc
+            # Пока идёт диалог с другим жителем, остальные не отвлекают его
+            # приветствием, но продолжают жить своей жизнью.
+            target_xy = player_xy if (dialogue_npc is None or talking) else None
+            pose: NpcPose = brain.update(
+                dt,
+                player_xy=target_xy,
+                dialogue=talking,
+            )
+            self._apply_npc_pose(npc, pose, dt)
+
+    def _apply_npc_pose(self, npc: Npc, pose: NpcPose, dt: float) -> None:
+        npc.pos = Vec3(pose.x, pose.y, 0.0)
+        npc.root.set_pos(pose.x, pose.y, 0.0)
+        npc.root.set_h(pose.heading)
+        if npc.shadow is not None:
+            npc.shadow.set_pos(pose.x, pose.y, 0.018)
+        if npc.rig is None:
+            return
+        npc.rig.update(
+            dt,
+            pose.moving * self._npc_config.walk_anim_speed,
+            True,
+            wave=pose.wave,
+            talk=pose.talk,
+            activity=pose.activity,
+            activity_style=pose.activity_style,
+            look=pose.look,
+            look_pitch=pose.look_pitch,
+            tilt=pose.tilt,
+        )
 
     def destroy(self) -> None:
         for light in self._lights:

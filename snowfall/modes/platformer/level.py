@@ -512,10 +512,15 @@ class Level:
         self._refresh_tasks(player_position)
         return picked
 
-    def frame_update(self, dt: float) -> None:
+    def frame_update(
+        self,
+        dt: float,
+        player_position: Vec3 | None = None,
+        dialogue_npc: Npc | None = None,
+    ) -> None:
         self._time += dt
         if self.village is not None:
-            self.village.frame_update(dt)
+            self.village.frame_update(dt, player_position, dialogue_npc)
         for clock in self._clocks:
             if clock.taken:
                 continue

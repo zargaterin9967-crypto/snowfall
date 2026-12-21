@@ -84,3 +84,82 @@ def test_idle_and_air_poses() -> None:
     rig.pose(phase=0.0, speed_frac=1.0, grounded=False, vertical_speed=8.0)
     assert model.find("**/arm-left").get_p() < -40.0
     assert model.find("**/leg-left").get_p() < 0.0
+
+
+def test_expression_wave_talk_look_and_activity() -> None:
+    model = _fake_character()
+    rig = BlockyRig.create(model)
+    assert rig is not None
+    head = model.find("**/head")
+    arm_left = model.find("**/arm-left")
+    arm_right = model.find("**/arm-right")
+    torso = model.find("**/torso")
+
+    rig.pose(phase=0.0, speed_frac=0.0, grounded=True, wave=1.0)
+    assert arm_right.get_r() > 90.0
+    assert arm_left.get_r() == 0.0
+
+    rig.pose(phase=0.0, speed_frac=0.0, grounded=True, talk=1.0)
+    assert arm_left.get_p() < -15.0
+    assert arm_right.get_p() < -15.0
+    assert arm_left.get_r() < -10.0
+    assert arm_right.get_r() > 10.0
+
+    rig.pose(
+        phase=0.0,
+        speed_frac=0.0,
+        grounded=True,
+        activity=1.0,
+        activity_style="knead",
+    )
+    assert arm_left.get_p() < -35.0
+    assert arm_right.get_p() < -35.0
+    assert torso.get_p() > 5.0
+
+    rig.pose(
+        phase=0.0,
+        speed_frac=0.0,
+        grounded=True,
+        activity=1.0,
+        activity_style="tinker",
+    )
+    assert arm_right.get_p() < -45.0
+    assert torso.get_p() > 9.0
+
+    rig.pose(
+        phase=0.0,
+        speed_frac=0.0,
+        grounded=True,
+        activity=1.0,
+        activity_style="sort",
+    )
+    assert arm_left.get_p() < -30.0
+    assert arm_right.get_p() < -30.0
+
+    # Неизвестный стиль не ломает позу: руки остаются как в idle.
+    rig.pose(
+        phase=0.0,
+        speed_frac=0.0,
+        grounded=True,
+        activity=1.0,
+        activity_style="unknown",
+    )
+    assert abs(arm_left.get_p()) < 2.0
+    assert abs(arm_right.get_p()) < 2.0
+
+    rig.pose(
+        phase=0.0,
+        speed_frac=0.0,
+        grounded=True,
+        look=30.0,
+        look_pitch=12.0,
+        tilt=-8.0,
+    )
+    assert abs(head.get_h() - 30.0) < 1e-6
+    assert abs(head.get_p() - 12.0) < 1e-6
+    assert abs(head.get_r() + 8.0) < 1e-6
+
+    # update() тоже принимает жесты и плавно подводит суставы.
+    rig.update(0.1, 0.0, True, wave=1.0)
+    rig.update(0.5, 0.0, True, wave=1.0)
+    assert arm_right.get_r() > 60.0

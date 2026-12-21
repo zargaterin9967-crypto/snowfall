@@ -103,7 +103,8 @@
 | `modes/platformer/player.py` | адаптер: движение → физика → визуал + риг | core | M1 |
 | `modes/platformer/level.py` | загрузка/сборка/разрушение уровня, цели и задачи (`collect`/`talk`/`reach`) | core | M0 |
 | `modes/platformer/campaign.py` | манифест кампании `campaign.json`, проверка id/путей и загрузка уровней | level | M1 |
-| `modes/platformer/village.py` | избы, жители, диалоги, часовая башня, гирлянды | core | M1 |
+| `modes/platformer/npc.py` | **чистое** поведение жителей: маршрут, паузы, занятия, приветствие, диалог, поза | math, random | M1 |
+| `modes/platformer/village.py` | избы, жители (мозг + риг + тень), диалоги, часовая башня, гирлянды | core, npc | M1 |
 | `modes/platformer/story.py` | загрузка/валидация `story.json` | json | M1 |
 | `modes/platformer/cutscene.py` | катсцены: планы камеры, субтитры, пропуск | core | M1 |
 | `modes/platformer/states.py` | игра, пауза, победа, переходы между уровнями кампании, диалоги, возврат в меню | core, player, level, campaign | M0 |
@@ -136,6 +137,7 @@ Panda3D task (каждый кадр)
 │   ├─ BlockyRig.update(speed, grounded)   # суставы, торс, голова
 │   ├─ SnowPuffs.update(dt)                # пыль из-под ног
 │   └─ EventBus: Footstep/Jumped/Landed → Sfx
+├─ Village.frame_update(dt, player, npc)   # NpcBrain.update → узел, курс, тень, риг (жесты/занятия)
 ├─ Camera.follow(facing, dt) + update(...) # автодоворот только в покое
 ├─ HUD.update(...)                         # не чаще 4 раз/с для текста
 └─ DebugOverlay.update(...)

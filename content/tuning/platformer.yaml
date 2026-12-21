@@ -55,6 +55,28 @@ player:
   # процедурная походка по суставам модели (leg-left/right, arm-left/right)
   animation: true
 
+npcs:
+  # Живые жители деревни: неспешные прогулки у дома, паузы с занятием
+  # по профессии, приветствие при подходе игрока и жесты в диалоге.
+  walk_speed: 1.25
+  # Доля от скорости шага рига: походка остаётся читаемой на 1.25 м/с.
+  walk_anim_speed: 0.55
+  turn_speed: 220.0
+  arrive_radius: 0.12
+  pause_min: 2.4
+  pause_max: 5.4
+  greet_radius: 3.1
+  greet_release_radius: 4.2
+  notice_radius: 5.4
+  greet_duration: 1.6
+  greet_cooldown: 2.8
+  activity_chance: 0.6
+  activity_min: 1.8
+  activity_max: 3.0
+  activity_interval_min: 4.5
+  activity_interval_max: 8.5
+  look_max: 55.0
+
 input:
   forward: [w, arrow_up]
   back: [s, arrow_down]

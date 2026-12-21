@@ -281,7 +281,7 @@ class PlayState(AppState):
         self.player.frame_update(dt, alpha, view_yaw=view_yaw)
         if self.sky is not None:
             follow_sky(self.sky, self.base.camera)  # type: ignore[arg-type]
-        self.level.frame_update(dt)
+        self.level.frame_update(dt, self.player.position, self._dialogue_npc)
         if self.snow is not None:
             self.snow.update(dt, self.player.position)
 

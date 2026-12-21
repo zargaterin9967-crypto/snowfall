@@ -37,6 +37,17 @@ _CROUCH_BOB = 0.03  # дополнительное проседание торс
 _CROUCH_LEG_SCALE = 0.30  # насколько укорачиваются ноги в приседе
 _SMOOTHING = 14.0
 
+# Живые жесты для NPC: подъём правой руки, болтовня руками, наклон головы.
+_WAVE_ROLL = 112.0  # градусов: рука поднята вверх-в сторону
+_WAVE_SWING = 24.0  # градусов: мах кистью/предплечьем
+_WAVE_TILT = 4.0
+_TALK_ARM = -28.0  # руки чуть вперёд, как в разговоре
+_TALK_SPREAD = 16.0
+_TALK_NOD = 5.0
+_WAVE_CLOCK = 10.5  # радиан в секунду
+_TALK_CLOCK = 9.0
+_ACTIVITY_CLOCK = 7.5
+
 
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
@@ -67,8 +78,13 @@ class BlockyRig:
         self._torso_h = 0.0
         self._torso_r = 0.0
         self._head_h = 0.0
+        self._head_p = 0.0
+        self._head_r = 0.0
         self._bob = 0.0
         self._leg_scale = 1.0
+        self._wave_clock = 0.0
+        self._talk_clock = 0.0
+        self._activity_clock = 0.0
 
     # --- сборка -------------------------------------------------------------
 
@@ -94,9 +110,34 @@ class BlockyRig:
         grounded: bool,
         vertical_speed: float = 0.0,
         crouch: float = 0.0,
+        *,
+        wave: float = 0.0,
+        talk: float = 0.0,
+        activity: float = 0.0,
+        activity_style: str = "",
+        look: float = 0.0,
+        look_pitch: float = 0.0,
+        tilt: float = 0.0,
     ) -> None:
-        """Продвинуть фазу и плавно подвести суставы к целевой позе."""
+        """Продвинуть фазу и плавно подвести суставы к целевой позе.
+
+        ``wave`` (0..1) поднимает и машет правой рукой, ``talk`` (0..1) —
+        жесты разговора, ``activity`` (0..1) с ``activity_style``
+        (``knead``/``tinker``/``sort``) — уютное занятие жителя,
+        ``look``/``look_pitch``/``tilt`` добавляют поворот и наклон головы
+        в градусах. Всё это необязательные добавки поверх ходьбы/idle,
+        поэтому игрок и NPC используют один и тот же риг.
+        """
         speed = _clamp(speed_frac, 0.0, 1.5)
+        wave_amount = _clamp(wave, 0.0, 1.0)
+        talk_amount = _clamp(talk, 0.0, 1.0)
+        activity_amount = _clamp(activity, 0.0, 1.0)
+        if wave_amount > 0.01:
+            self._wave_clock += dt * _WAVE_CLOCK
+        if talk_amount > 0.01:
+            self._talk_clock += dt * _TALK_CLOCK
+        if activity_amount > 0.01:
+            self._activity_clock += dt * _ACTIVITY_CLOCK
         if grounded and speed > 0.05:
             self.phase += dt * (5.0 + 15.0 * speed)
             targets = self._walk_targets(speed)
@@ -108,6 +149,16 @@ class BlockyRig:
                 else self._air_targets(vertical_speed)
             )
         targets = self._with_crouch(targets, crouch)
+        targets = self._with_expression(
+            targets,
+            wave=wave_amount,
+            talk=talk_amount,
+            activity=activity_amount,
+            activity_style=activity_style,
+            look=look,
+            look_pitch=look_pitch,
+            tilt=tilt,
+        )
         k = 1.0 - math.exp(-_SMOOTHING * dt)
         self._apply(targets, k)
 
@@ -119,6 +170,13 @@ class BlockyRig:
         grounded: bool,
         vertical_speed: float = 0.0,
         crouch: float = 0.0,
+        wave: float = 0.0,
+        talk: float = 0.0,
+        activity: float = 0.0,
+        activity_style: str = "",
+        look: float = 0.0,
+        look_pitch: float = 0.0,
+        tilt: float = 0.0,
     ) -> None:
         """Мгновенно поставить позу — для скриншотов и контактных листов."""
         self.phase = phase
@@ -131,7 +189,18 @@ class BlockyRig:
                 if grounded
                 else self._air_targets(vertical_speed)
             )
-        self._apply(self._with_crouch(targets, crouch), 1.0)
+        targets = self._with_crouch(targets, crouch)
+        targets = self._with_expression(
+            targets,
+            wave=_clamp(wave, 0.0, 1.0),
+            talk=_clamp(talk, 0.0, 1.0),
+            activity=_clamp(activity, 0.0, 1.0),
+            activity_style=activity_style,
+            look=look,
+            look_pitch=look_pitch,
+            tilt=tilt,
+        )
+        self._apply(targets, 1.0)
 
     # --- целевые позы -------------------------------------------------------
 
@@ -150,6 +219,8 @@ class BlockyRig:
             "torso_h": -_WALK_SWAY * speed * swing,
             "torso_r": _WALK_ROLL * speed * swing,
             "head_h": _HEAD_SWAY * speed * swing,
+            "head_p": 0.0,
+            "head_r": 0.0,
             "bob": bob,
         }
 
@@ -167,6 +238,8 @@ class BlockyRig:
             "torso_h": 1.2 * sway,
             "torso_r": 0.0,
             "head_h": 3.0 * sway,
+            "head_p": 0.0,
+            "head_r": 0.0,
             "bob": _IDLE_BOB * breath,
         }
 
@@ -183,6 +256,8 @@ class BlockyRig:
             "torso_h": 0.0,
             "torso_r": 0.0,
             "head_h": 0.0,
+            "head_p": 0.0,
+            "head_r": 0.0,
             "bob": 0.0,
         }
 
@@ -201,6 +276,80 @@ class BlockyRig:
         result["leg_scale"] = 1.0 - _CROUCH_LEG_SCALE * crouch
         return result
 
+    def _with_expression(
+        self,
+        targets: dict[str, float],
+        *,
+        wave: float,
+        talk: float,
+        activity: float,
+        activity_style: str,
+        look: float,
+        look_pitch: float,
+        tilt: float,
+    ) -> dict[str, float]:
+        """Добавить жесты поверх базовой позы, не ломая шаг и присед."""
+        result = dict(targets)
+        if wave > 1e-4:
+            swing = math.sin(self._wave_clock)
+            # Правая рука поднимается вверх-в сторону и машет.
+            result["arm_rr"] += (_WAVE_ROLL + _WAVE_SWING * swing) * wave
+            result["arm_r"] += -18.0 * wave
+            result["head_r"] += _WAVE_TILT * wave
+            result["torso_r"] += 2.5 * wave * math.sin(self._wave_clock * 0.5)
+        if talk > 1e-4:
+            left = math.sin(self._talk_clock)
+            right = math.sin(self._talk_clock + 2.0)
+            result["arm_l"] += (_TALK_ARM + 8.0 * left) * talk
+            result["arm_r"] += (_TALK_ARM - 2.0 + 8.0 * right) * talk
+            result["arm_lr"] += -_TALK_SPREAD * talk
+            result["arm_rr"] += _TALK_SPREAD * talk
+            result["head_p"] += _TALK_NOD * math.sin(self._talk_clock * 0.85) * talk
+            result["torso_p"] += 1.8 * math.sin(self._talk_clock * 0.6) * talk
+        if activity > 1e-4 and activity_style:
+            self._add_activity(result, activity, activity_style)
+        result["head_h"] += look
+        result["head_p"] += look_pitch
+        result["head_r"] += tilt
+        return result
+
+    def _add_activity(
+        self,
+        result: dict[str, float],
+        amount: float,
+        style: str,
+    ) -> None:
+        """Уютные занятия жителей: месить тесто, возиться с механизмом, сортировать почту."""
+        clock = self._activity_clock
+        if style == "knead":
+            push = 0.5 + 0.5 * math.sin(clock)
+            result["arm_l"] += (-48.0 - 12.0 * push) * amount
+            result["arm_r"] += (-48.0 - 12.0 * (1.0 - push)) * amount
+            result["arm_lr"] += -12.0 * amount
+            result["arm_rr"] += 12.0 * amount
+            result["torso_p"] += (7.0 + 2.0 * math.sin(clock * 2.0)) * amount
+            result["head_p"] += 6.0 * amount
+            result["bob"] -= 0.012 * amount * (0.5 + 0.5 * math.sin(clock * 2.0))
+        elif style == "tinker":
+            result["arm_r"] += (-64.0 + 9.0 * math.sin(clock * 2.0)) * amount
+            result["arm_l"] += (-36.0 + 5.0 * math.cos(clock * 1.5)) * amount
+            result["arm_rr"] += (14.0 + 8.0 * math.sin(clock)) * amount
+            result["arm_lr"] += -8.0 * amount
+            result["torso_p"] += 11.0 * amount
+            result["torso_h"] += 5.0 * math.sin(clock) * amount
+            result["head_p"] += 12.0 * amount
+            result["head_h"] += 6.0 * math.sin(clock * 1.3) * amount
+            result["head_r"] += 4.0 * math.sin(clock * 1.7) * amount
+        elif style == "sort":
+            shift = math.sin(clock)
+            result["arm_l"] += (-42.0 - 8.0 * shift) * amount
+            result["arm_r"] += (-42.0 + 8.0 * shift) * amount
+            result["arm_lr"] += (-14.0 + 6.0 * shift) * amount
+            result["arm_rr"] += (14.0 + 6.0 * shift) * amount
+            result["torso_h"] += 6.0 * math.sin(clock * 0.7) * amount
+            result["head_h"] += 9.0 * math.sin(clock * 0.7) * amount
+            result["head_p"] += 5.0 * amount
+
     # --- применение ---------------------------------------------------------
 
     def _apply(self, targets: dict[str, float], k: float) -> None:
@@ -214,6 +363,8 @@ class BlockyRig:
         self._torso_h += (targets["torso_h"] - self._torso_h) * k
         self._torso_r += (targets["torso_r"] - self._torso_r) * k
         self._head_h += (targets["head_h"] - self._head_h) * k
+        self._head_p += (targets.get("head_p", 0.0) - self._head_p) * k
+        self._head_r += (targets.get("head_r", 0.0) - self._head_r) * k
         self._bob += (targets["bob"] - self._bob) * k
         leg_scale_target = targets.get("leg_scale", 1.0)
         self._leg_scale += (leg_scale_target - self._leg_scale) * k
@@ -243,3 +394,5 @@ class BlockyRig:
         self.torso.set_h(self._torso_h)
         self.torso.set_r(self._torso_r)
         self.head.set_h(self._head_rest.x + self._head_h)
+        self.head.set_p(self._head_rest.y + self._head_p)
+        self.head.set_r(self._head_rest.z + self._head_r)
